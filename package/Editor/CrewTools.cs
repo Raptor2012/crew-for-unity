@@ -1,0 +1,447 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Newtonsoft.Json.Linq;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
+
+namespace Crew
+{
+    public class ConflictException : Exception { public ConflictException(string m) : base(m) { } }
+
+    /// DestroyImmediate in agent code is rewritten to this: it checks ownership first and can be undone.
+    public static class Guard
+    {
+        public static void Destroy(Object o, bool allowAssets = false)
+        {
+            if (o == null) return;
+            var go = o as GameObject;
+            if (go == null && o is Component comp) go = comp.gameObject;
+            if (go == null || EditorUtility.IsPersistent(o) || (go.hideFlags & HideFlags.DontSaveInEditor) != 0) { Object.DestroyImmediate(o, allowAssets); return; }
+            var c = State.Covering(go);
+            if (c == null || c.agent == State.Current) c = State.ForeignBelow(go.GetInstanceID(), State.Current);
+            if (c != null && c.agent != State.Current) throw new ConflictException($"can't delete {State.PathOf(go)}, because {State.Describe(c)}");
+            Undo.DestroyObjectImmediate(o);
+        }
+    }
+
+    public static class Tools
+    {
+        static string PlayOwner
+        {
+            get => SessionState.GetString("Crew.Play", "");
+            set => SessionState.SetString("Crew.Play", value ?? "");
+        }
+
+        [InitializeOnLoadMethod]
+        static void Init()
+        {
+            EditorApplication.playModeStateChanged += s =>
+            {
+                if (s == PlayModeStateChange.ExitingEditMode && PlayOwner == "") { PlayOwner = State.You; State.Human(); State.Log(State.You, "pressed Play"); }
+                if (s == PlayModeStateChange.EnteredEditMode) PlayOwner = "";
+                State.Changed();
+            };
+        }
+
+        public static string PlayLabel => EditorApplication.isPlayingOrWillChangePlaymode ? "Play Mode: " + State.NameOf(PlayOwner) : null;
+
+        /// Any thread.
+        public static string Forbidden(string code)
+        {
+            if (Regex.IsMatch(code, @"EnterPlaymode|ExitPlaymode|isPlaying\s*=[^=]")) return "Use the play and stop tools, so other agents' edits aren't lost.";
+            if (Regex.IsMatch(code, @"AssetDatabase\s*\.\s*Refresh|RequestScriptCompilation")) return "Use the compile tool. It batches everyone's changes into one refresh.";
+            if (Regex.IsMatch(code, @"EditorApplication\s*\.\s*Exit\b")) return "Agents can't close the Editor.";
+            return null;
+        }
+
+        public static string HoldReason(Job job)
+        {
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating) return "The Editor is still compiling or importing.";
+            if (GUIUtility.hotControl != 0) return "The user is dragging something in the Editor.";
+            if (EditorApplication.isPlayingOrWillChangePlaymode && PlayOwner != job.agent) return $"{State.NameOf(PlayOwner)} is in Play Mode, and edits made now would be lost. Try again later.";
+            if (job.tool == "play")
+            {
+                var busy = State.Agents.FirstOrDefault(a => !a.Human && a.id != job.agent && a.Busy);
+                if (busy != null) return $"{busy.name} is still editing.";
+            }
+            if (job.tool == "run" && Regex.IsMatch((string)job.args["code"] ?? "", @"\b(OpenScene|NewScene|CloseScene)\s*\("))
+            {
+                var c = State.Claims.FirstOrDefault(x => x.path == null && x.agent != job.agent);
+                if (c != null) return $"Can't change scenes, because {State.Describe(c)}.";
+            }
+            return null;
+        }
+
+        public static JObject Do(Job job)
+        {
+            if (job.tool == "join")
+            {
+                var a = State.Join((string)job.args["name"], (string)job.args["task"]);
+                var r = Status();
+                r["agent"] = a.id;
+                return r;
+            }
+            if (job.tool == "status") return Status();
+            if (job.tool == "compile_status") return CompileQueue.Status((int)job.args["ticket"]);
+
+            var agent = State.Find(job.agent);
+            if (agent == null || agent.Human) return Err("Unknown agent id. Call join first, and pass the id it returns as agent.");
+            switch (job.tool)
+            {
+                case "ping": return new JObject();
+                case "leave": State.Leave(agent.id); return new JObject { ["left"] = true };
+                case "claim": return Claim(agent, job.args);
+                case "release": return Release(agent, job.args);
+                case "run": return Run(agent, job);
+                case "edit_file": return EditFile(agent, job.args);
+                case "look": return Look(job.args);
+                case "compile":
+                    State.Log(agent.id, "asked to compile");
+                    State.Changed();
+                    return new JObject { ["ticket"] = CompileQueue.Request(agent.id) };
+                case "play":
+                    if (EditorApplication.isPlaying) return new JObject { ["playing"] = true };
+                    PlayOwner = agent.id;
+                    State.Log(agent.id, "started Play Mode");
+                    EditorApplication.EnterPlaymode();
+                    return new JObject { ["playing"] = true };
+                case "stop":
+                    if (EditorApplication.isPlaying) { State.Log(agent.id, "stopped Play Mode"); EditorApplication.ExitPlaymode(); }
+                    return new JObject { ["playing"] = false };
+            }
+            return Err("No such tool: " + job.tool);
+        }
+
+        static JObject Err(string m) => new JObject { ["error"] = m };
+
+        static JObject Status() => new JObject
+        {
+            ["project"] = Path.GetFileName(Path.GetFullPath(".")),
+            ["scene"] = SceneManager.GetActiveScene().path,
+            ["playMode"] = PlayLabel,
+            ["compile"] = CompileQueue.Label,
+            ["agents"] = new JArray(State.Agents.Select(a => new JObject { ["id"] = a.id, ["name"] = a.name, ["task"] = a.task, ["last"] = a.status, ["secondsAgo"] = (int)(State.Now - a.acted) })),
+            ["claims"] = new JArray(State.Claims.Select(c => new JObject { ["what"] = State.Label(c), ["id"] = c.path == null ? new JValue(c.obj) : JValue.CreateNull(), ["by"] = c.agent, ["frees"] = c.pinned ? "when released" : $"in {State.FreesIn(c)} s" })),
+        };
+
+        // ---- claims
+
+        static List<GameObject> FindObjects(string target)
+        {
+            var m = Regex.Match(target, @"^id:(-?\d+)$");
+            if (m.Success)
+            {
+                var go = EditorUtility.InstanceIDToObject(int.Parse(m.Groups[1].Value)) as GameObject;
+                return go != null && go.scene.IsValid() ? new List<GameObject> { go } : new List<GameObject>();
+            }
+            var level = new List<Transform>();
+            for (var i = 0; i < SceneManager.sceneCount; i++)
+                if (SceneManager.GetSceneAt(i).isLoaded) level.AddRange(SceneManager.GetSceneAt(i).GetRootGameObjects().Select(g => g.transform));
+            var parts = target.Trim('/').Split('/');
+            for (var i = 0; i < parts.Length; i++)
+            {
+                var name = parts[i];
+                level = level.Where(t => t.name == name).ToList();
+                if (i < parts.Length - 1) level = level.SelectMany(t => t.Cast<Transform>()).ToList();
+            }
+            return level.Select(t => t.gameObject).ToList();
+        }
+
+        static string FilePath(string target)
+        {
+            if (string.IsNullOrEmpty(target)) return null;
+            var full = Path.GetFullPath(target).Replace('\\', '/');
+            var root = Path.GetFullPath(".").Replace('\\', '/') + "/";
+            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? full.Substring(root.Length) : null;
+        }
+
+        static bool IsFile(string target) => Regex.IsMatch(target, @"^(Assets|Packages|ProjectSettings)/");
+
+        static JObject Claim(Agent agent, JObject args)
+        {
+            var ok = new JArray();
+            var refused = new JArray();
+            foreach (var t in (args["targets"] as JArray ?? new JArray()).Select(x => (string)x))
+            {
+                Claim bad;
+                if (IsFile(t)) bad = State.TryClaim(agent.id, FilePath(t) ?? t, true, "claimed");
+                else
+                {
+                    var found = FindObjects(t);
+                    if (found.Count != 1)
+                    {
+                        refused.Add(found.Count == 0 ? $"{t}: not found" : $"{t}: {found.Count} objects match. Use one of {string.Join(", ", found.Take(8).Select(g => "id:" + g.GetInstanceID()))}");
+                        continue;
+                    }
+                    bad = State.TryClaim(agent.id, found[0], true, "claimed");
+                }
+                if (bad == null) ok.Add(t); else refused.Add($"{t}: {State.Describe(bad)}");
+            }
+            if (ok.Count > 0) State.Log(agent.id, "claimed " + string.Join(", ", ok.Select(x => ((string)x).Split('/').Last())));
+            State.Changed();
+            return new JObject { ["claimed"] = ok, ["refused"] = refused };
+        }
+
+        static JObject Release(Agent agent, JObject args)
+        {
+            if (!(args["targets"] is JArray targets)) return new JObject { ["released"] = State.ReleaseAll(agent.id) };
+            var n = 0;
+            foreach (var t in targets.Select(x => (string)x))
+            {
+                var claims = IsFile(t) ? new[] { State.ClaimOn(FilePath(t) ?? t) } : FindObjects(t).Select(g => State.ClaimOn(g.GetInstanceID())).ToArray();
+                foreach (var c in claims.Where(c => c != null && c.agent == agent.id)) { State.Release(c); n++; }
+            }
+            return new JObject { ["released"] = n };
+        }
+
+        // ---- run
+
+        static JObject Run(Agent agent, Job job)
+        {
+            var type = Assembly.Load(job.dll, job.pdb).GetTypes().First(t => t.Name.StartsWith("CrewRun"));
+            var entry = type.GetMethod("Go");
+            var label = (string)job.args["doing"] ?? "ran code";
+            var logs = new List<string>();
+            void OnLog(string m, string st, LogType t) { if (logs.Count < 40) logs.Add(t + ": " + m); }
+
+            var playing = EditorApplication.isPlaying;
+            var clock = Stopwatch.StartNew();
+            var before = playing ? null : Shadow.Take();
+            var checkMs = clock.Elapsed.TotalMilliseconds;
+            Undo.IncrementCurrentGroup();
+            Undo.SetCurrentGroupName(agent.name + ": " + label);
+            var group = Undo.GetCurrentGroup();
+
+            object value = null;
+            Exception failed = null;
+            State.Current = agent.id;
+            Application.logMessageReceived += OnLog;
+            clock.Restart();
+            try { value = entry.Invoke(null, null); }
+            catch (TargetInvocationException e) { failed = e.InnerException; }
+            finally { Application.logMessageReceived -= OnLog; State.Current = null; }
+            var runMs = clock.Elapsed.TotalMilliseconds;
+
+            var reply = new JObject();
+            if (logs.Count > 0) reply["logs"] = new JArray(logs);
+            if (failed != null) reply["error"] = failed.GetType().Name + ": " + failed.Message + At(failed, type.Name);
+            else if (value != null) reply["result"] = Show(value, 0);
+            if (playing) { State.Log(agent.id, label + " (Play Mode)"); State.Changed(); return reply; }
+
+            clock.Restart();
+            Undo.FlushUndoRecordObjects();
+            var after = Shadow.Take();
+            if (!before.SameScenes(after))
+            {
+                State.Log(agent.id, label);
+                State.Changed();
+                reply["note"] = "The open scenes changed, so this run wasn't checked for conflicts.";
+                return reply;
+            }
+            var changes = before.Diff(after);
+            var clashes = new List<string>();
+            if (failed is ConflictException) clashes.Add(failed.Message);
+            foreach (var c in changes)
+            {
+                var other = Owner(c, agent.id);
+                if (other != null) clashes.Add($"{c}, but {State.Describe(other)}");
+            }
+
+            if (failed != null || clashes.Count > 0)
+            {
+                Undo.RevertAllDownToGroup(group);
+                reply.Remove("result");
+                var left = before.Restore();
+                if (left.Count > 0) reply["couldNotRevert"] = new JArray(left.Select(c => c.ToString()).Take(20));
+                if (clashes.Count > 0)
+                {
+                    agent.conflicts++;
+                    reply["error"] = "Conflict, so every scene change in this run was put back: " + string.Join("; ", clashes.Distinct().Take(8)) + ". Leave that part out, or try again later."
+                        + (failed == null || failed is ConflictException ? "" : " The code also threw " + reply["error"]);
+                    State.Log(agent.id, "blocked: " + clashes[0], true);
+                }
+                else
+                {
+                    reply["note"] = "The code threw, so its scene changes were put back.";
+                    State.Log(agent.id, label + " failed, changes put back");
+                }
+                State.Changed();
+                return reply;
+            }
+
+            Shadow.MarkDirty(changes);
+            foreach (var c in changes) if (c.kind == "created") State.Made(c.go, agent.id);
+            foreach (var id in changes.Select(c => c.go).Distinct())
+            {
+                var g = EditorUtility.InstanceIDToObject(id) as GameObject;
+                if (g == null) continue;
+                State.TryClaim(agent.id, g, false, label);
+            }
+            agent.edits += changes.Count;
+            State.Log(agent.id, changes.Count == 0 ? label + " (no scene changes)" : label);
+            State.Changed();
+            reply["changes"] = new JArray(changes.Take(40).Select(c => c + (c.kind == "deleted" ? "" : " id:" + c.go)));
+            if (changes.Count > 40) reply["moreChanges"] = changes.Count - 40;
+            reply["ms"] = new JObject { ["run"] = Math.Round(runMs, 1), ["check"] = Math.Round(checkMs + clock.Elapsed.TotalMilliseconds, 1), ["objects"] = after.Count };
+            return reply;
+        }
+
+        /// The claim of someone else's that this change runs into, or null.
+        static Claim Owner(Change c, string agent)
+        {
+            Claim Foreign(Claim x) => x != null && x.agent != agent ? x : null;
+            var go = c.Object;
+            var mine = State.MadeBy(c.go, agent) || State.ClaimOn(c.go)?.agent == agent;
+            var oldParent = c.parent == 0 ? null : EditorUtility.InstanceIDToObject(c.parent) as GameObject;
+            if (c.kind == "deleted")
+                return Foreign(State.ClaimOn(c.go))
+                    ?? (mine ? null : Foreign(State.Covering(oldParent)))
+                    ?? State.Claims.FirstOrDefault(x => x.path == null && x.agent != agent && EditorUtility.InstanceIDToObject(x.obj) == null);
+            if (go == null) return null;
+            // Adding under something is fine unless it was claimed on purpose.
+            if (c.kind == "created") return State.LockedAbove(go, agent);
+            if (c.kind == "reparented")
+                return Foreign(State.ClaimOn(c.go)) ?? State.LockedAbove(go, agent) ?? (mine ? null : Foreign(State.Covering(oldParent))) ?? State.ForeignBelow(c.go, agent);
+            // Moving or hiding a parent changes the pieces under it too.
+            var reachesChildren = c.kind == "moved" || c.what == "shown" || c.what == "hidden";
+            return Foreign(State.Covering(go)) ?? (reachesChildren ? State.ForeignBelow(c.go, agent) : null);
+        }
+
+        static string At(Exception e, string type)
+        {
+            var m = Regex.Match(e.StackTrace ?? "", Regex.Escape(type) + @"[^\n]*?\.cs:(\d+)");
+            return m.Success ? " (line " + m.Groups[1].Value + ")" : "";
+        }
+
+        static JToken Show(object v, int depth)
+        {
+            if (v == null) return JValue.CreateNull();
+            if (v is string || v.GetType().IsPrimitive) return new JValue(v);
+            if (v is GameObject g) return g == null ? "(destroyed)" : State.PathOf(g) + " id:" + g.GetInstanceID();
+            if (v is Object o) return o == null ? "(destroyed)" : o.name + " (" + o.GetType().Name + ") id:" + o.GetInstanceID();
+            if (v is IDictionary d && depth < 4)
+            {
+                var r = new JObject();
+                foreach (DictionaryEntry e in d) r[e.Key.ToString()] = Show(e.Value, depth + 1);
+                return r;
+            }
+            if (v is IEnumerable en && !(v is Transform) && depth < 4) return new JArray(en.Cast<object>().Take(300).Select(x => Show(x, depth + 1)));
+            if (depth < 4 && v.GetType().Name.Contains("AnonymousType"))
+            {
+                var r = new JObject();
+                foreach (var p in v.GetType().GetProperties()) r[p.Name] = Show(p.GetValue(v), depth + 1);
+                return r;
+            }
+            return v.ToString();
+        }
+
+        // ---- files
+
+        static JObject EditFile(Agent agent, JObject args)
+        {
+            var path = FilePath((string)args["path"]);
+            if (path == null || !IsFile(path)) return Err("path must be under Assets, Packages or ProjectSettings.");
+            var other = State.TryClaim(agent.id, path, false, "editing");
+            if (other != null)
+            {
+                agent.conflicts++;
+                State.Log(agent.id, "blocked: " + State.Describe(other), true);
+                State.Changed();
+                return Err($"Nothing was written, because {State.Describe(other)}.");
+            }
+            if (args["content"] != null)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
+                File.WriteAllText(path, (string)args["content"]);
+            }
+            else
+            {
+                if (!File.Exists(path)) return Err(path + " doesn't exist. Pass content to create it.");
+                var text = File.ReadAllText(path);
+                var old = (string)args["old"] ?? "";
+                var at = old == "" ? -1 : text.IndexOf(old, StringComparison.Ordinal);
+                if (at < 0) return Err("old wasn't found in " + path);
+                if (text.IndexOf(old, at + 1, StringComparison.Ordinal) >= 0) return Err("old appears more than once in " + path);
+                File.WriteAllText(path, text.Substring(0, at) + (string)args["new"] + text.Substring(at + old.Length));
+            }
+            CompileQueue.Wrote(path, agent.id);
+            agent.edits++;
+            State.Log(agent.id, "wrote " + path);
+            State.Changed();
+            return new JObject { ["wrote"] = path, ["note"] = "Unity sees it after the compile tool runs." };
+        }
+
+        // ---- look
+
+        static JObject Look(JObject args)
+        {
+            Vector3 V(JToken t) => new Vector3((float)t[0], (float)t[1], (float)t[2]);
+            var target = (string)args["target"];
+            Vector3 eye, at;
+            if (target != null)
+            {
+                var found = FindObjects(target);
+                if (found.Count != 1) return Err(found.Count == 0 ? target + ": not found" : target + ": several objects match, use id:<number>");
+                var b = BoundsOf(found[0]);
+                at = b.center;
+                eye = at + new Vector3(1, 0.7f, -1).normalized * (b.extents.magnitude * 2.2f + 0.3f);
+            }
+            else if (args["from"] != null && args["to"] != null) { eye = V(args["from"]); at = V(args["to"]); }
+            else if (SceneView.lastActiveSceneView != null)
+            {
+                var sv = SceneView.lastActiveSceneView.camera.transform;
+                eye = sv.position;
+                at = eye + sv.forward;
+            }
+            else return Err("Pass target, or from and to.");
+            if (args["from"] != null) eye = V(args["from"]);
+
+            const int w = 960, h = 540;
+            var cam = new GameObject("Crew camera") { hideFlags = HideFlags.HideAndDontSave };
+            var rt = RenderTexture.GetTemporary(w, h, 24);
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            var active = RenderTexture.active;
+            try
+            {
+                var c = cam.AddComponent<Camera>();
+                c.enabled = false;
+                c.nearClipPlane = 0.05f;
+                c.farClipPlane = 500;
+                c.fieldOfView = 60;
+                cam.transform.position = eye;
+                if (at != eye) cam.transform.LookAt(at);
+                c.targetTexture = rt;
+                // A few frames let auto exposure settle.
+                for (var i = 0; i < 4; i++) c.Render();
+                RenderTexture.active = rt;
+                tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                c.targetTexture = null;
+                return new JObject { ["png"] = Convert.ToBase64String(tex.EncodeToPNG()) };
+            }
+            finally
+            {
+                RenderTexture.active = active;
+                RenderTexture.ReleaseTemporary(rt);
+                Object.DestroyImmediate(tex);
+                Object.DestroyImmediate(cam);
+            }
+        }
+
+        public static Bounds BoundsOf(GameObject go)
+        {
+            var b = new Bounds(go.transform.position, Vector3.one * 0.3f);
+            var any = false;
+            foreach (var r in go.GetComponentsInChildren<Renderer>())
+                if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+            return b;
+        }
+    }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "com.raptor2012.crew",
+  "displayName": "Crew",
+  "version": "0.1.0",
+  "unity": "6000.0",
+  "description": "Several AI agents live-editing one Unity Editor, with ownership, conflict rollback and visible presence.",
+  "dependencies": { "com.unity.nuget.newtonsoft-json": "3.2.1" }
+}

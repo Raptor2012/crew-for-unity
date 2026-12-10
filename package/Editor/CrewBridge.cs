@@ -1,0 +1,159 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using UnityEditor;
+using UnityEngine;
+
+namespace Crew
+{
+    public class Job
+    {
+        public string tool, agent;
+        public JObject args;
+        public byte[] dll, pdb;
+        public double queued;
+        public readonly TaskCompletionSource<JObject> done = new TaskCompletionSource<JObject>();
+    }
+
+    /// Local socket in front of the Editor. One request per connection: a line of JSON in, a line of
+    /// JSON out. Agents' own processes live outside Unity and reconnect after a domain reload.
+    [InitializeOnLoad]
+    public static class Bridge
+    {
+        const double HoldSeconds = 60;
+
+        static readonly ConcurrentQueue<Job> inbox = new ConcurrentQueue<Job>();
+        static readonly List<Job> waiting = new List<Job>();
+        static Action wake;
+        static TcpListener listener;
+        static string token;
+        static int open;
+        static volatile bool closing;
+
+        /// Ticks left in which scene-change events still belong to the last agent command.
+        public static int Quiet;
+        public static IReadOnlyList<Job> Waiting => waiting;
+
+        static Bridge()
+        {
+            if (Application.isBatchMode || AssetDatabase.IsAssetImportWorkerProcess()) return;
+            // Internal, but thread-safe, and the only way to tick an Editor that isn't focused.
+            var m = typeof(EditorApplication).GetMethod("SignalTick", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+            if (m != null) wake = (Action)Delegate.CreateDelegate(typeof(Action), m);
+            Compiler.Prepare();
+            Start();
+            EditorApplication.update += Pump;
+            AssemblyReloadEvents.beforeAssemblyReload += Stop;
+            EditorApplication.quitting += () => { try { File.Delete("Library/Crew/bridge.json"); } catch { } };
+        }
+
+        static void Start()
+        {
+            token = SessionState.GetString("Crew.Token", "");
+            if (token == "") SessionState.SetString("Crew.Token", token = Guid.NewGuid().ToString("N"));
+            listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            File.WriteAllText("Library/Crew/bridge.json", JsonConvert.SerializeObject(new
+            {
+                port = ((IPEndPoint)listener.LocalEndpoint).Port, token,
+                pid = System.Diagnostics.Process.GetCurrentProcess().Id, project = Path.GetFullPath("."),
+            }));
+            var l = listener;
+            new Thread(() =>
+            {
+                while (!closing)
+                {
+                    TcpClient c;
+                    try { c = l.AcceptTcpClient(); } catch { return; }
+                    new Thread(() => Serve(c)) { IsBackground = true }.Start();
+                }
+            }) { IsBackground = true, Name = "Crew accept" }.Start();
+        }
+
+        static void Stop()
+        {
+            closing = true;
+            try { listener.Stop(); } catch { }
+            while (inbox.TryDequeue(out var j)) waiting.Add(j);
+            foreach (var j in waiting) j.done.TrySetResult(new JObject { ["retry"] = true });
+            for (var i = 0; i < 40 && Volatile.Read(ref open) > 0; i++) Thread.Sleep(10);
+        }
+
+        static void Serve(TcpClient c)
+        {
+            Interlocked.Increment(ref open);
+            try
+            {
+                using (c)
+                using (var stream = c.GetStream())
+                {
+                    c.NoDelay = true;
+                    var line = new StreamReader(stream, new UTF8Encoding(false)).ReadLine();
+                    if (line == null) return;
+                    JObject reply;
+                    try { reply = Handle(JObject.Parse(line)); }
+                    catch (Exception e) { reply = new JObject { ["error"] = e.Message }; }
+                    var bytes = new UTF8Encoding(false).GetBytes(reply.ToString(Formatting.None) + "\n");
+                    stream.Write(bytes, 0, bytes.Length);
+                }
+            }
+            catch { }
+            finally { Interlocked.Decrement(ref open); }
+        }
+
+        static JObject Handle(JObject req)
+        {
+            if ((string)req["token"] != token) return new JObject { ["error"] = "Wrong token." };
+            var args = req["args"] as JObject ?? new JObject();
+            var job = new Job { tool = (string)req["tool"], args = args, agent = (string)args["agent"], queued = State.Now };
+            if (job.tool == "run")
+            {
+                var code = (string)args["code"] ?? "";
+                var error = Tools.Forbidden(code) ?? Compiler.Build(code, out job.dll, out job.pdb);
+                if (error != null) return new JObject { ["error"] = error };
+            }
+            if (closing) return new JObject { ["retry"] = true };
+            inbox.Enqueue(job);
+            wake?.Invoke();
+            return job.done.Task.Wait(TimeSpan.FromSeconds(180)) ? job.done.Task.Result : new JObject { ["error"] = "The Editor didn't answer within 3 minutes. A dialog may be open." };
+        }
+
+        static void Pump()
+        {
+            if (Quiet > 0) Quiet--;
+            CompileQueue.Tick();
+            while (inbox.TryDequeue(out var j)) waiting.Add(j);
+            if (waiting.Count > 0) wake?.Invoke();
+            for (var i = 0; i < waiting.Count; i++)
+            {
+                var job = waiting[i];
+                var edits = job.tool == "run" || job.tool == "play" || job.tool == "stop";
+                // Let the events of the last edit arrive before the next one, so each gets the right name.
+                if (edits && Quiet > 0) continue;
+                var hold = edits ? Tools.HoldReason(job) : null;
+                if (hold != null && State.Now - job.queued < HoldSeconds) continue;
+                waiting.RemoveAt(i--);
+                JObject reply;
+                try { reply = hold != null ? new JObject { ["error"] = hold } : Tools.Do(job); }
+                catch (Exception e) { reply = new JObject { ["error"] = e.GetType().Name + ": " + e.Message }; }
+                var a = State.Find(job.agent);
+                if (a != null && !a.Human)
+                {
+                    a.seen = State.Now;
+                    if (a.notices.Count > 0 && job.tool != "ping") { reply["notices"] = new JArray(a.notices); a.notices.Clear(); }
+                }
+                job.done.TrySetResult(reply);
+                if (edits) { Quiet = 2; wake?.Invoke(); break; }
+            }
+        }
+    }
+}
