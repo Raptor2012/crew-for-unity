@@ -1,12 +1,14 @@
 # Crew for Unity
 
-Several AI agents working in one Unity Editor at the same time. You see who is changing what, they stay off each other's work, and your own edits always win.
+**Build your Unity game while you play it.** Press Play, type what you want, and AI agents change the game as it runs. Press Stop, and it all stays.
+
+Several agents can work in the same Editor at once. You see who is changing what, they stay off each other's work, and your own edits always win.
 
 **Works with any AI agent** that speaks [MCP](https://modelcontextprotocol.io). Claude Code, Codex, Antigravity and Unity AI connect in one click. Use one, or mix several in the same Editor.
 
-[![Three agents building a lighthouse island in one Unity Editor](media/crew.jpg)](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.2.2/crew.mp4)
+[![A car driving past a gas station at sunset, in the Game view of the Unity Editor](media/crew.jpg)](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.3.1/crew.mp4)
 
-*Island, Lighthouse and Boat, partway through a build that took under two minutes. [Watch the video](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.2.2/crew.mp4) (94 seconds). The prompt was "Use crew to build a tiny lighthouse island. Three agents: Island, Lighthouse and Boat. Make the lamp turn."*
+*The sunset, trees, coins and gas station were all asked for while the car kept driving. [Watch the video](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.3.1/crew.mp4) (56 seconds).*
 
 ## Install
 
@@ -27,9 +29,13 @@ You need Unity 6 (6000.0 or newer), [Node.js](https://nodejs.org) 18 or newer, a
    | Antigravity | `.agents/mcp_config.json` |
    | Unity AI | `UserSettings/mcp.json` |
 
-3. Open the Unity project folder in the app, not a folder above or inside it. Trust the project or allow the `crew` server if it asks, and try:
+3. With Claude Code or Codex installed and signed in, press Play, type this in the box at the top of **Window > Crew**, and press Enter:
 
-   > Use crew. Start three subagents, Layout, Lighting and Props, and build a small cafe at the origin.
+   > Make it a warm sunset with light fog.
+
+To work from the app instead, open the Unity project folder in it, not a folder above or inside. Trust the project or allow the `crew` server if it asks, and try:
+
+> Use crew. Start three subagents, Layout, Lighting and Props, and build a small cafe at the origin.
 
 ### Unity AI
 
@@ -38,6 +44,32 @@ The button shows up once the `com.unity.ai.assistant` package is in the project.
 ### Any other agent
 
 Press **Copy config for any other agent** and paste it into that agent's MCP settings. Agents without MCP can use a shell: `node Library/Crew/crew.mjs help`.
+
+## Working in a running game
+
+Press Play once and leave it running. You and every agent can keep changing the game while you play it: move, add and delete things, light the scene, tune values, and write new scripts, which start working at once without a reload.
+
+When you stop, Crew keeps what you and the agents changed and drops what the game moved by itself. It is one Undo step. To drop everything instead, press **Don't keep** in **Window > Crew** before you stop.
+
+Your changes also survive the game restarting a level or loading another one. Changes to scripts the game was already using wait until you stop.
+
+## Say what you want
+
+Type what you want in the box at the top of **Window > Crew** (Ctrl+Shift+K, or Cmd+Shift+K on a Mac) and press Enter. Agents in other apps get the same thing as the `do` tool.
+
+Most of the time an agent takes goes on taking turns: ask for something, wait, read the answer, ask again. Here the AI gets the scene up front, splits a big job between several writers, and each piece appears in Unity the moment it is written.
+
+You can ask for several things at once. A quick change takes about 10 seconds and a small scene about half a minute. It needs Claude Code or Codex installed and signed in, uses that plan, and is about twice as fast with Claude Code.
+
+### How fast
+
+"Add 16 spinning gold coins along the road", with a score, from sending the request to playing the result:
+
+| Crew | Claude Code | Antigravity | Codex |
+| --- | --- | --- | --- |
+| **12 s** | 34 s | 115 s | 134 s |
+
+Timed on 11 December 2026 in the same small project. Each of the others had one run, using Unity's own MCP server, and Crew's is the slowest of several. Crew and Claude Code both ran Claude Sonnet, Codex ran GPT-6.2 Sol, and Antigravity ran Gemini 4 Hydrogen. The others also think longer and test what they made, which Crew mostly skips: it acts on errors, and looks at a picture of bigger builds.
 
 ## What you see
 
@@ -55,22 +87,6 @@ Press **Copy config for any other agent** and paste it into that agent's MCP set
 - Auto Refresh is off while agents are connected. `compile` waits for agents that are mid-edit, then imports and compiles once for everyone. Switching back to the Unity window triggers it too.
 
 Agents run C# through Unity's own compiler, in memory, so ordinary edits never trigger a script reload. With four agents working at once, an edit takes about a third of a second.
-
-## The quick way
-
-Type what you want in the box at the top of **Window > Crew** (Ctrl+Shift+K, or Cmd+Shift+K on a Mac) and press Enter. Agents in other apps get the same thing as the `do` tool.
-
-Most of the time an agent takes goes on taking turns: ask for something, wait, read the answer, ask again. Here the AI gets the scene up front, splits a big job between several writers, and each piece appears in Unity the moment it is written.
-
-You can ask for several things at once. A quick change takes about 10 seconds and a small scene about half a minute. It needs Claude Code or Codex installed and signed in, uses that plan, and is about twice as fast with Claude Code.
-
-## Working in a running game
-
-Press Play once and leave it running. You and every agent can keep changing the game while you play it: move, add and delete things, light the scene, tune values, and write new scripts, which start working at once without a reload.
-
-When you stop, Crew keeps what you and the agents changed and drops what the game moved by itself. It is one Undo step. To drop everything instead, press **Don't keep** in **Window > Crew** before you stop.
-
-Your changes also survive the game restarting a level or loading another one. Changes to scripts the game was already using wait until you stop.
 
 ## Tools agents get
 
@@ -105,6 +121,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE.md). Crew is not affiliated with Unity Technologies.
+[MIT](LICENSE.md). Crew is not affiliated with Unity Technologies, or with the makers of the AI apps named here.
 
 Music in the video: "Enthusiast" by [Tours](https://freemusicarchive.org/music/Tours/), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), edited.

@@ -13,7 +13,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const argv = process.argv.slice(2);
 let project = process.env.CREW_PROJECT;
 const flag = argv.indexOf('--project');

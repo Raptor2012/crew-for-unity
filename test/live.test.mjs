@@ -103,7 +103,7 @@ r = await A.run('return RenderSettings.fog + " " + Physics.gravity.y + " " + Ren
 check('fog and gravity are put back too', r.result === sky, { sky, r });
 r = await B.run('RenderSettings.fog = true; RenderSettings.fogColor = new Color(1, .5f, 0); RenderSettings.fogDensity = .003f; Physics.gravity = new Vector3(0, -4, 0);');
 check('fog and gravity can change', /fog/.test(r.changes?.join()) && /physics/.test(r.changes?.join()), r);
-await A.run('RenderSettings.skybox = new Material(Shader.Find("Skybox/Procedural")) { name = "Crew sky" };');
+await A.run('RenderSettings.skybox = new Material(Shader.Find("Skybox/Panoramic")) { name = "Crew sky", mainTexture = new Texture2D(64, 32) };');
 await B.run(`var g = new GameObject("Going"); g.transform.SetParent(GameObject.Find("Crew live").transform);`);
 await B.run(`Object.Destroy(${F('Going')});`);
 r = await A.run(`return ${F('Going')} == null;`);
@@ -166,7 +166,7 @@ check('kept: links between things', await S(`${F('Made')}.GetComponent<FixedJoin
 check('kept: where things belong', await S(`${F('Made/Four')} != null && ${F('Four')} == null`));
 check('kept: the person\'s edits', await S(`${F('Yours')}.transform.localPosition.z == 9 && !${F('Yours')}.GetComponent<Renderer>().receiveShadows`), await S(`${F('Yours')}.transform.localPosition.ToString() + ${F('Yours')}.GetComponent<Renderer>().receiveShadows`));
 check('gone: something made and removed', await S(`${F('Brief')} == null && ${F('Going')} == null`));
-check('kept: fog, sky and gravity', await S('RenderSettings.fog && Mathf.Approximately(RenderSettings.fogDensity, .003f) && Physics.gravity.y == -4 && RenderSettings.skybox != null && RenderSettings.skybox.name == "Crew sky"'), await S('RenderSettings.fog + " " + RenderSettings.fogDensity + " " + Physics.gravity + " " + RenderSettings.skybox'));
+check('kept: fog, sky and gravity', await S('RenderSettings.fog && Mathf.Approximately(RenderSettings.fogDensity, .003f) && Physics.gravity.y == -4 && RenderSettings.skybox != null && RenderSettings.skybox.name == "Crew sky" && RenderSettings.skybox.mainTexture != null'), await S('RenderSettings.fog + " " + RenderSettings.fogDensity + " " + Physics.gravity + " " + RenderSettings.skybox'));
 await A.run('Physics.gravity = new Vector3(0, -9.81f, 0);');
 r = await A.tool('compile');
 check('the scripts compile for real', r.compiled, r);

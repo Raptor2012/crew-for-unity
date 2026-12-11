@@ -120,7 +120,11 @@ namespace Crew
             {
                 Settling = true; started = false;
                 // Meshes and materials made during the game would otherwise go with it.
-                foreach (var o in held) if (o != null) o.hideFlags |= HideFlags.DontSave;
+                // So would the textures inside those materials.
+                held.RemoveWhere(o => o == null);
+                foreach (var m in held.OfType<Material>().ToList())
+                    held.UnionWith(m.GetTexturePropertyNames().Select(m.GetTexture).Where(x => x != null && !EditorUtility.IsPersistent(x)));
+                foreach (var o in held) o.hideFlags |= HideFlags.DontSave;
             }
             if (state == PlayModeStateChange.EnteredEditMode)
             {
@@ -520,6 +524,7 @@ namespace Crew
 
         // ---- putting it in the scene
 
+        static readonly HashSet<GameObject> fresh = new HashSet<GameObject>();   // made just now, so undone by removing it
         static readonly Dictionary<int, GameObject> remade = new Dictionary<int, GameObject>();
 
         // By the id they had in the game, from before any of them are renamed or moved.
@@ -553,7 +558,16 @@ namespace Crew
             return at.Count == 1 ? at[0] : null;
         }
 
-        static Type TypeOf(string name) => EditorApplication.isPlaying && liveAssemblies.LastOrDefault()?.GetType(name, false) is Type fresh ? fresh : AppDomain.CurrentDomain.GetAssemblies().Where(a => !liveAssemblies.Contains(a)).Select(a => a.GetType(name, false)).FirstOrDefault(t => t != null && typeof(Component).IsAssignableFrom(t));
+        static readonly Dictionary<string, Type> types = new Dictionary<string, Type>();
+
+        static Type TypeOf(string name)
+        {
+            if (EditorApplication.isPlaying) return Search(name);
+            if (!types.TryGetValue(name, out var t)) types[name] = t = Search(name);
+            return t;
+        }
+
+        static Type Search(string name) => EditorApplication.isPlaying && liveAssemblies.LastOrDefault()?.GetType(name, false) is Type fresh ? fresh : AppDomain.CurrentDomain.GetAssemblies().Where(a => !liveAssemblies.Contains(a)).Select(a => a.GetType(name, false)).FirstOrDefault(t => t != null && typeof(Component).IsAssignableFrom(t));
 
         static Component Find(GameObject go, Type type, int nth) => go.GetComponents<Component>().Where(c => c != null && c.GetType() == type).Skip(nth).FirstOrDefault();
 
@@ -617,6 +631,9 @@ namespace Crew
                 catch (Exception e) { missed.Add(Name(k) + " (" + e.Message + ")"); }
             }
             foreach (var (target, links) in again) if (target != null) Connect(target, links);
+            // One step for each thing made, rather than for every part of it.
+            foreach (var go in fresh) if (go != null && (go.transform.parent == null || !fresh.Contains(go.transform.parent.gameObject))) Undo.RegisterCreatedObjectUndo(go, go.name);
+            fresh.Clear();
         }
 
         static string Name(Keep k) => k.kind + " " + (k.name ?? k.at?.path?.Split('/').Last() ?? "something");
@@ -637,8 +654,8 @@ namespace Crew
                     var scene = SceneManager.GetSceneByPath(k.scene ?? "");
                     if (parent != null) go.transform.SetParent(parent.transform, false);
                     else if (scene.IsValid() && scene.isLoaded) SceneManager.MoveGameObjectToScene(go, scene);
-                    if (edit) Undo.RegisterCreatedObjectUndo(go, go.name);
                 }
+                if (edit) fresh.Add(go);
                 remade[k.at.made] = go;
                 if (!edit) s.madeIds[go.GetInstanceID()] = k.at.made;
                 // Asleep until every part is in, so scripts that run in edit mode don't see half of it.
@@ -646,7 +663,7 @@ namespace Crew
                 Set(go, k, false);
                 foreach (var p in k.parts) Put(go, p, k.agent, again);
                 go.SetActive(k.active ?? true);
-                if (edit && k.agent != State.You) { State.Made(go.GetInstanceID(), k.agent); if (State.Find(k.agent) != null) State.TryClaim(k.agent, go, false, "built in Play Mode"); }
+                if (edit && k.agent != State.You) { State.Made(go.GetInstanceID(), k.agent); if (State.Find(k.agent) != null && (k.parent == null || k.parent.made == 0)) State.TryClaim(k.agent, go, false, "built in Play Mode"); }
                 return true;
             }
 
@@ -670,6 +687,7 @@ namespace Crew
 
             var at = Resolve(k.at);
             if (at == null) return false;
+            edit &= !fresh.Contains(at);
             if (k.kind == "deleted") { if (edit) Undo.DestroyObjectImmediate(at); else Object.DestroyImmediate(at); return true; }
             if (k.kind == "parent")
             {
@@ -701,7 +719,7 @@ namespace Crew
 
         static void Set(GameObject go, Keep k, bool active)
         {
-            if (!EditorApplication.isPlaying)
+            if (!EditorApplication.isPlaying && !fresh.Contains(go))
             {
                 Undo.RegisterCompleteObjectUndo(go, "Keep changes");
                 Undo.RecordObject(go.transform, "Keep changes");
@@ -735,7 +753,7 @@ namespace Crew
                 return;
             }
             var c = Find(go, type, p.nth);
-            if (c == null) c = EditorApplication.isPlaying ? go.AddComponent(type) : Undo.AddComponent(go, type);
+            if (c == null) c = EditorApplication.isPlaying || fresh.Contains(go) ? go.AddComponent(type) : Undo.AddComponent(go, type);
             if (c == null) throw new Exception("can't add " + type.Name);
             Overwrite(c, p, again);
         }

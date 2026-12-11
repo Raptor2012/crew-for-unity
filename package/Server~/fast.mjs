@@ -112,7 +112,7 @@ class Codex {
       if (m.method === 'turn/completed') m.params.turn?.error ? this.fail?.(new Error(m.params.turn.error.message)) : this.done?.();
     });
     this.ready = (async () => {
-      await this.rpc('initialize', { clientInfo: { name: 'crew', title: 'Crew', version: '0.3.0' }, capabilities: { experimentalApi: true } });
+      await this.rpc('initialize', { clientInfo: { name: 'crew', title: 'Crew', version: '0.3.1' }, capabilities: { experimentalApi: true } });
       this.p.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n');
       const r = await this.rpc('thread/start', { model, cwd: os.tmpdir(), approvalPolicy: 'never', sandbox: 'read-only', baseInstructions: system + '\nNever use tools of your own.', ephemeral: true, serviceTier: 'priority', config: { web_search: 'disabled' } });
       this.id = r.thread.id;
@@ -193,7 +193,7 @@ export async function fast({ project, call, request, picture = false, tell = () 
     const r = await call('play', { agent: await agent });
     if (r.error) tell(`${at()} couldn't start the game: ${r.error}`); else { playing = true; tell(`${at()} started the game`); }
   })();
-  const early = /\bplay ?mode\b|\bscripts?\b|\.cs\b|\b(game|it) running\b/i.test(request) && !/\b(stop|fix|bug|broken|wrong|error)/i.test(request);
+  const early = /\bplay ?mode\b|\bscripts?\b|\.cs\b|\b(game|it) running\b/i.test(request) && !/\b(stop|fix|bug|broken|wrong|error)|(don't|don’t|do not|without)\W+(\w+\W+)?(start|play|run)/i.test(request);
 
   // A script nobody put on anything does nothing, and the writer won't have noticed.
   const scripts = new Set();

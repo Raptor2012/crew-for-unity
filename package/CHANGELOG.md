@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- A sky painted while the game runs no longer turns grey when it stops.
+- Stopping after a lot of changes is much quicker.
+- Asking Crew not to start the game works.
+
 ## 0.3.0
 
 - Type what you want in the box in **Window > Crew**, or have any connected agent use the `do` tool, and it is usually done in 10 to 40 seconds. It needs Claude Code or Codex.

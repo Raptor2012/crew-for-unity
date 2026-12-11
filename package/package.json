@@ -1,8 +1,8 @@
 {
   "name": "com.raptor2012.crew",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "displayName": "Crew",
-  "description": "Several AI agents working in one Unity Editor at the same time. Works with any AI agent that speaks MCP. See who is changing what, keep agents off each other's work, and have them compile together.",
+  "description": "Build your Unity game while you play it. Type what you want, and AI agents change the game as it runs, several at once. What they change stays when you press Stop. Works with any AI agent that speaks MCP.",
   "unity": "6000.0",
   "author": {
     "name": "Sanket Das",
