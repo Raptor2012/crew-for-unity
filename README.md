@@ -6,7 +6,7 @@ Several AI agents working in one Unity Editor at the same time. You see who is c
 
 [![Three agents building a lighthouse island in one Unity Editor](media/crew.jpg)](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.2.2/crew.mp4)
 
-*Island, Lighthouse and Boat, partway through a build that took under two minutes. [Watch the video](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.2.2/crew.mp4) (86 seconds). The prompt was "Use crew to build a tiny lighthouse island. Three agents: Island, Lighthouse and Boat. Make the lamp turn."*
+*Island, Lighthouse and Boat, partway through a build that took under two minutes. [Watch the video](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.2.2/crew.mp4) (88 seconds). The prompt was "Use crew to build a tiny lighthouse island. Three agents: Island, Lighthouse and Boat. Make the lamp turn."*
 
 ## Install
 
@@ -90,4 +90,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [MIT](LICENSE.md). Crew is not affiliated with Unity Technologies.
 
-Music in the video: "Limit 70" by Kevin MacLeod ([incompetech.com](https://incompetech.com)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), edited.
+Music in the video: "Enthusiast" by [Tours](https://freemusicarchive.org/music/Tours/), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), edited.
