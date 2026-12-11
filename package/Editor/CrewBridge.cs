@@ -50,6 +50,7 @@ namespace Crew
             var m = typeof(EditorApplication).GetMethod("SignalTick", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
             if (m != null) wake = (Action)Delegate.CreateDelegate(typeof(Action), m);
             Compiler.Prepare();
+            Setup.CopyServer();
             Start();
             EditorApplication.update += Pump;
             AssemblyReloadEvents.beforeAssemblyReload += Stop;
@@ -132,7 +133,8 @@ namespace Crew
             if (Quiet > 0) Quiet--;
             CompileQueue.Tick();
             while (inbox.TryDequeue(out var j)) waiting.Add(j);
-            if (waiting.Count > 0) wake?.Invoke();
+            // An Editor in the background otherwise stands still, in Play Mode too.
+            if (waiting.Count > 0 || Tools.AgentPlaying) wake?.Invoke();
             for (var i = 0; i < waiting.Count; i++)
             {
                 var job = waiting[i];

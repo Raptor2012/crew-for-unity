@@ -1,47 +1,75 @@
-# Crew
+# Crew for Unity
 
-Several AI agents live-editing one Unity Editor at the same time, where you can see who is doing what.
+Several AI agents working in one Unity Editor at the same time. You see who is changing what, they stay off each other's work, and your own edits always win.
 
-## Set up a project
+![Three agents building a lighthouse island in one Unity Editor](media/crew.jpg)
 
-1. In the project's `Packages/manifest.json`, under `dependencies`, add
+*Island, Lighthouse and Boat, two thirds of the way through a build that took under two minutes. The prompt was "Use crew to build a tiny lighthouse island. Three agents: Island, Lighthouse and Boat. Make the lamp turn."*
 
-       "com.raptor2012.crew": "file:D:/Teacher/unity-multi-agent/package"
+## Install
 
-2. Next to `Assets`, add `.mcp.json`:
+You need Unity 6 (6000.0 or newer), [Node.js](https://nodejs.org) 18 or newer, and an AI agent that speaks MCP, such as Claude Code.
 
-       { "mcpServers": { "crew": { "command": "node", "args": ["D:/Teacher/unity-multi-agent/server/crew.mjs", "--project", "<project folder>"] } } }
+1. In Unity, **Window > Package Manager > + > Install package from git URL**:
 
-Open the project in Unity, then start agents in the project folder. Claude asks once whether to allow the `crew` server.
-An agent without MCP can call the same tools from a shell: `node server/crew.mjs --project <folder> help`.
+   ```
+   https://github.com/Raptor2012/crew-for-unity.git?path=package
+   ```
+
+2. Open **Window > Crew** and press **Connect Claude Code**. This adds Crew to the project's `.mcp.json`.
+3. Start Claude Code in the project folder, allow the `crew` server when it asks, and try:
+
+   > Use crew. Start three subagents, Layout, Lighting and Props, and build a small cafe at the origin.
+
+For any other agent, press **Copy config for another agent** and paste it into that agent's MCP settings. Agents without MCP can use a shell: `node Library/Crew/crew.mjs help`.
 
 ## What you see
 
-- **Toolbar:** a colored face per agent, bright while it edits. Click it for the Crew window (also Window > Crew).
+- **Toolbar:** a colored face for each agent, bright while it edits. On Unity 6.3 and newer it's a count of agents instead, which you turn on by right-clicking the toolbar.
 - **Scene view:** an outline and a name tag on what each agent is changing.
 - **Hierarchy and Project:** a stripe and badge on what each agent holds.
 - **Inspector:** who holds the selected object.
+- **Crew window:** everyone here, and everything they have done.
 
 ## How agents stay out of each other's way
 
 - Changing something holds it for that agent until 90 seconds after its last edit. `claim` holds it until released.
-- Every `run` is compared with the scene before it. If it touched something another agent holds, or threw, all of its scene changes are put back and the agent is told why.
-- Your own edits win. Anything you change by hand while agents are connected locks against them until you press Unlock in the Crew window or the Inspector.
-- While agents are connected, Auto Refresh is off. `compile` imports and compiles once for everyone, and waits for agents that are mid-edit. Switching back to the Unity window also triggers it.
+- Every run is compared with the scene before it. If it touched something another agent holds, or threw an error, all its scene and material changes are put back and the agent is told why.
+- Anything you change by hand while agents are connected is locked against them until you press **Unlock**.
+- Auto Refresh is off while agents are connected. `compile` waits for agents that are mid-edit, then imports and compiles once for everyone. Switching back to the Unity window triggers it too.
 - Play Mode belongs to whoever started it. Other agents' edits wait.
+
+Agents run C# through Unity's own compiler, in memory, so ordinary edits never trigger a script reload. With four agents working at once, an edit takes about a third of a second.
+
+## Tools agents get
+
+| Tool | What it does |
+| --- | --- |
+| `join`, `leave` | Arrive under a name, and go |
+| `status` | Who is here and what they hold |
+| `run` | Run C# in the Editor |
+| `claim`, `release` | Reserve objects or files, and give them back |
+| `edit_file` | Create or edit a script or text file |
+| `compile` | Import and compile, once for everyone |
+| `look` | See the scene from its own camera |
+| `play`, `stop` | Enter and leave Play Mode |
+
+## Safety
+
+Agents run any C# they like in your Editor, with your permissions, so only connect agents you trust and keep the project in version control. Crew listens on your own machine only, and every request needs a token that changes each time the Editor starts.
 
 ## Limits
 
-- Conflict rollback covers open scenes. Changes to materials, prefabs and other assets made from `run` are recorded but not rolled back.
-- Agents that edit Unity some other way (another MCP server, the `unity` CLI) aren't seen.
-- Your edits are noticed when the object you change is selected. Changes to assets aren't locked yet.
-- No per-agent undo yet. Ctrl+Z is Unity's own.
-- Windows only. Tested on Unity 6000.0.59f2.
+- Putting changes back covers open scenes and the materials in them. Changes to prefabs, meshes and other assets are recorded but not undone.
+- Agents that edit Unity some other way, such as another MCP server, aren't seen.
+- Your edits are noticed when the object you change is selected. Asset edits you make aren't locked yet.
+- No undo per agent. Ctrl+Z is Unity's own, and can undo an agent's work.
+- Tested on Windows with Unity 6000.0.59f2, in URP and HDRP, and more lightly on 6000.3.14f1. macOS and Linux are untested.
 
-## Test
+## Develop
 
-With the project open in Unity (needs the `com.unity.pipeline` package and the `unity` CLI, to imitate your edits):
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-    node test/editor.test.mjs <project folder>
+## License
 
-It uses throwaway objects and never saves the scene.
+[MIT](LICENSE.md). Crew is not affiliated with Unity Technologies.

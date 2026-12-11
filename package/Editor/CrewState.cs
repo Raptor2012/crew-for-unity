@@ -38,7 +38,7 @@ namespace Crew
         public double touched;
     }
 
-    public class FeedItem { public double t; public string agent, name, text; public bool conflict; }
+    public class FeedItem { public double t; public string agent, name, text; public int color = -1; public bool conflict; }
 
     /// Who is here, what they hold, what they did. Main thread only. Survives domain reloads.
     [InitializeOnLoad]
@@ -60,6 +60,7 @@ namespace Crew
             public List<Claim> claims = new List<Claim>();
             public List<FeedItem> feed = new List<FeedItem>();
             public Dictionary<int, string> makers = new Dictionary<int, string>();   // scene object -> agent that created it
+            public List<Agent> away = new List<Agent>();   // gone quiet, back as soon as they call again
             public bool autoRefreshOff;
         }
 
@@ -117,10 +118,25 @@ namespace Crew
             var id = baseId;
             var n = 1;
             while (Find(id) != null) id = baseId + "-" + ++n;
+            s.away.RemoveAll(x => x.id == id);
             if (n > 1) name += " " + n;
             var a = new Agent { id = id, name = name, task = task ?? "", color = Enumerable.Range(0, 1000).First(i => i >= s.agents.Count || !s.agents.Any(x => !x.Human && x.color == i)), joined = Now, seen = Now };
             s.agents.Add(a);
             Log(id, "joined" + (a.task == "" ? "" : ": " + a.task));
+            UpdateAutoRefresh();
+            Changed();
+            return a;
+        }
+
+        /// An agent that went quiet long enough to be dropped, and has just called again.
+        public static Agent Return(string id)
+        {
+            var a = s.away.FirstOrDefault(x => x.id == id);
+            if (a == null || Find(id) != null) return null;
+            s.away.Remove(a);
+            a.seen = Now;
+            s.agents.Add(a);
+            Log(id, "came back");
             UpdateAutoRefresh();
             Changed();
             return a;
@@ -156,7 +172,7 @@ namespace Crew
 
         public static void Log(string agent, string text, bool conflict = false)
         {
-            s.feed.Insert(0, new FeedItem { t = Now, agent = agent, name = agent == null ? null : NameOf(agent), text = text, conflict = conflict });
+            s.feed.Insert(0, new FeedItem { t = Now, agent = agent, name = agent == null ? null : NameOf(agent), text = text, color = agent == null || agent == You ? -1 : Find(agent)?.color ?? -1, conflict = conflict });
             if (s.feed.Count > 200) s.feed.RemoveRange(200, s.feed.Count - 200);
             var a = Find(agent);
             if (a != null) { a.status = text; a.acted = Now; }
@@ -285,7 +301,7 @@ namespace Crew
             if (Now < nextSweep) return;
             nextSweep = Now + 2;
             var gone = s.agents.Where(a => !a.Human && Now - a.seen > IdleSeconds).Select(a => a.id).ToList();
-            foreach (var id in gone) Leave(id);
+            foreach (var id in gone) { s.away.RemoveAll(a => a.id == id); s.away.Add(Find(id)); Leave(id); }
             var removed = s.claims.RemoveAll(c =>
             {
                 if (c.path == null && EditorUtility.InstanceIDToObject(c.obj) == null)

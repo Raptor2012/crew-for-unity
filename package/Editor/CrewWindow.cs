@@ -24,7 +24,7 @@ namespace Crew
             if (busy != null) EditorGUILayout.HelpBox(busy, MessageType.None);
 
             scroll = EditorGUILayout.BeginScrollView(scroll);
-            if (agents.Count == 0) EditorGUILayout.LabelField("No agents connected.", EditorStyles.centeredGreyMiniLabel);
+            if (agents.Count == 0) Setup.OnGUI();
             foreach (var a in agents) Row(a);
 
             var locks = State.Claims.Where(c => c.agent == State.You).ToList();
@@ -51,8 +51,7 @@ namespace Crew
                 foreach (var f in State.Feed.Take(60))
                 {
                     var r = EditorGUILayout.GetControlRect(false, 17);
-                    var a = State.Find(f.agent);
-                    if (a != null) EditorGUI.DrawRect(new Rect(r.x, r.y + 2, 3, 13), a.Tint);
+                    if (f.color >= 0) EditorGUI.DrawRect(new Rect(r.x, r.y + 2, 3, 13), State.Palette[f.color % State.Palette.Length]);
                     var old = GUI.color;
                     if (f.conflict) GUI.color = new Color(1f, 0.55f, 0.45f);
                     var who = f.name == null ? "" : f.name + ": ";
@@ -79,7 +78,7 @@ namespace Crew
             if (Event.current.type == EventType.MouseDown && r.Contains(Event.current.mousePosition) && mine.Count > 0) Select(mine.OrderByDescending(c => c.touched).First());
             if (mine.Count == 0) return;
             var text = string.Join(", ", mine.Take(5).Select(c => State.Label(c).Split('/').Last())) + (mine.Count > 5 ? $" and {mine.Count - 5} more" : "");
-            var counts = $"{a.edits} edits" + (a.conflicts > 0 ? $", {a.conflicts} blocked" : "");
+            var counts = $"{a.edits} {(a.edits == 1 ? "edit" : "edits")}" + (a.conflicts > 0 ? $", {a.conflicts} blocked" : "");
             EditorGUI.indentLevel += 2;
             EditorGUILayout.LabelField($"Holds {text}. {counts}", EditorStyles.wordWrappedMiniLabel);
             EditorGUI.indentLevel -= 2;

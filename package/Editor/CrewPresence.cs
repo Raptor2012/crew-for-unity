@@ -11,10 +11,12 @@ namespace Crew
     [InitializeOnLoad]
     public static class Presence
     {
-        const double ShowInScene = 20;
+        const double ShowInScene = 8;
 
-        static VisualElement bar;
         static int barVersion = -1;
+#if !UNITY_6000_3_OR_NEWER
+        static VisualElement bar;
+#endif
         static double nextTick;
         static Texture2D disc;
         static GUIStyle letter, tag, small;
@@ -38,7 +40,7 @@ namespace Crew
         static void Tick()
         {
             if (EditorApplication.timeSinceStartup < nextTick) return;
-            nextTick = EditorApplication.timeSinceStartup + 0.5;
+            nextTick = EditorApplication.timeSinceStartup + 0.25;
             DrawToolbar();
             if (State.AgentCount == 0) return;
             CrewWindow.RepaintOpen();
@@ -92,9 +94,36 @@ namespace Crew
             return s < 3 ? "now" : s < 60 ? $"{(int)s}s ago" : s < 3600 ? $"{(int)(s / 60)}m ago" : $"{(int)(s / 3600)}h ago";
         }
 
-        // ---- toolbar. Unity 6.0 has no public API for this, so find the toolbar by reflection and
-        // do without if it isn't where we expect.
+        // ---- toolbar
 
+        static string Summary()
+        {
+            var agents = State.Agents.Where(a => !a.Human).ToList();
+            var working = agents.Count(a => a.Busy);
+            var text = agents.Count == 1 ? "1 agent" : agents.Count + " agents";
+            if (working > 0) text += $", {working} editing";
+            var busy = CompileQueue.Label ?? Tools.PlayLabel;
+            return busy == null ? text : text + "  |  " + busy;
+        }
+
+#if UNITY_6000_3_OR_NEWER
+        const string Element = "Crew/Agents";
+        static string shown;
+
+        [UnityEditor.Toolbars.MainToolbarElement(Element, defaultDockPosition = UnityEditor.Toolbars.MainToolbarDockPosition.Left)]
+        static UnityEditor.Toolbars.MainToolbarElement MakeElement() =>
+            new UnityEditor.Toolbars.MainToolbarButton(new UnityEditor.Toolbars.MainToolbarContent(shown ?? "Crew", "Crew: who is working in this Editor"), CrewWindow.Open) { displayed = State.AgentCount > 0 };
+
+        static void DrawToolbar()
+        {
+            var text = State.AgentCount == 0 ? null : Summary();
+            if (text == shown) return;
+            shown = text;
+            UnityEditor.Toolbars.MainToolbar.Refresh(Element);
+        }
+#else
+        // Before 6.3 there is no public API for this, so find the toolbar by reflection and do
+        // without if it isn't where we expect.
         static void DrawToolbar()
         {
             if (bar == null || bar.panel == null)
@@ -135,15 +164,11 @@ namespace Crew
                 bar.Add(face);
             }
             if (agents.Count == 0) return;
-            var working = agents.Count(a => a.Busy);
-            var text = agents.Count == 1 ? "1 agent" : agents.Count + " agents";
-            if (working > 0) text += $", {working} editing";
-            var busy = CompileQueue.Label ?? Tools.PlayLabel;
-            if (busy != null) text += "  |  " + busy;
-            var label = new Label(text);
+            var label = new Label(Summary());
             label.style.marginLeft = 4;
             bar.Add(label);
         }
+#endif
 
         // ---- Hierarchy and Project
 
@@ -178,24 +203,32 @@ namespace Crew
             if (Event.current.type != EventType.Repaint || State.Claims.Count == 0) return;
             Styles();
             var labels = new List<(Vector3 at, Agent who, string text)>();
-            foreach (var c in State.Claims.OrderByDescending(c => c.touched).Take(40))
+            foreach (var mine in State.Claims.Where(c => c.path == null).GroupBy(c => c.agent))
             {
-                if (c.path != null) continue;
-                var recent = State.Now - c.touched < ShowInScene;
-                var a = State.Find(c.agent);
-                // Your own locks stay out of the way once you've moved on.
-                if (a == null || !recent && (!c.pinned || a.Human)) continue;
-                var go = EditorUtility.InstanceIDToObject(c.obj) as GameObject;
-                if (go == null) continue;
-                var b = Tools.BoundsOf(go);
-                var renderers = go.GetComponentsInChildren<Renderer>();
-                if (renderers.Length > 0) Handles.DrawOutline(renderers, a.Tint, recent ? 0.12f : 0f);
-                else
+                var a = State.Find(mine.Key);
+                if (a == null) continue;
+                var latest = mine.OrderByDescending(c => c.touched).First();
+                Bounds? tagged = null;
+                foreach (var c in mine.OrderByDescending(c => c.touched).Take(40))
                 {
-                    Handles.color = a.Tint;
-                    Handles.DrawWireCube(b.center, b.size);
+                    var age = State.Now - c.touched;
+                    // Your own locks stay out of the way once you've moved on.
+                    if (age > ShowInScene && (!c.pinned || a.Human)) continue;
+                    var go = EditorUtility.InstanceIDToObject(c.obj) as GameObject;
+                    if (go == null) continue;
+                    var b = Tools.BoundsOf(go);
+                    var renderers = go.GetComponentsInChildren<Renderer>();
+                    if (renderers.Length > 0) Handles.DrawOutline(renderers, a.Tint, 0.15f * (float)System.Math.Max(0, 1 - age / 3));
+                    else
+                    {
+                        Handles.color = a.Tint;
+                        Handles.DrawWireCube(b.center, b.size);
+                    }
+                    if (latest.touched - c.touched > 1) continue;
+                    if (tagged is Bounds all) { all.Encapsulate(b); tagged = all; } else tagged = b;
                 }
-                if (labels.Count < 12) labels.Add((new Vector3(b.center.x, b.max.y, b.center.z), a, recent ? c.doing : null));
+                // One tag per agent, over what it touched last.
+                if (tagged is Bounds at) labels.Add((new Vector3(at.center.x, at.max.y, at.center.z), a, State.Now - latest.touched < ShowInScene ? latest.doing : null));
             }
             Handles.BeginGUI();
             var placed = new List<Rect>();

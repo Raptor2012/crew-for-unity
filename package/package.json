@@ -1,8 +1,30 @@
 {
   "name": "com.raptor2012.crew",
+  "version": "0.2.0",
   "displayName": "Crew",
-  "version": "0.1.0",
+  "description": "Several AI agents working in one Unity Editor at the same time. See who is changing what, keep agents off each other's work, and have them compile together.",
   "unity": "6000.0",
-  "description": "Several AI agents live-editing one Unity Editor, with ownership, conflict rollback and visible presence.",
-  "dependencies": { "com.unity.nuget.newtonsoft-json": "3.2.1" }
+  "author": {
+    "name": "Sanket Das",
+    "url": "https://github.com/Raptor2012"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Raptor2012/crew-for-unity.git"
+  },
+  "documentationUrl": "https://github.com/Raptor2012/crew-for-unity#readme",
+  "changelogUrl": "https://github.com/Raptor2012/crew-for-unity/blob/main/package/CHANGELOG.md",
+  "licensesUrl": "https://github.com/Raptor2012/crew-for-unity/blob/main/package/LICENSE.md",
+  "keywords": [
+    "ai",
+    "agents",
+    "mcp",
+    "claude",
+    "editor",
+    "multi-agent"
+  ],
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.1"
+  }
 }

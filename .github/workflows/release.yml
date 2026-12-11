@@ -1,0 +1,20 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+  release:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          test "v$(node -p "require('./package/package.json').version")" = "$GITHUB_REF_NAME"
+          npm pack ./package
+          gh release create "$GITHUB_REF_NAME" *.tgz --title "Crew $GITHUB_REF_NAME" --notes "See [the changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/package/CHANGELOG.md)."
+        env:
+          GH_TOKEN: ${{ github.token }}

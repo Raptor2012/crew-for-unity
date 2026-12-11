@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using UnityEditor;
+using UnityEngine;
 
 namespace Crew
 {
@@ -29,7 +30,9 @@ namespace Crew
             foreach (var f in Directory.GetFiles(dir, "run-*")) try { File.Delete(f); } catch { }
             pid = Process.GetCurrentProcess().Id;
             var data = EditorApplication.applicationContentsPath;
-            dotnet = data + "/NetCoreRuntime/dotnet.exe";
+            var windows = Application.platform == RuntimePlatform.WindowsEditor;
+            var mac = Application.platform == RuntimePlatform.OSXEditor;
+            dotnet = data + "/NetCoreRuntime/dotnet" + (windows ? ".exe" : "");
             csc = data + "/DotNetSdkRoslyn/csc.dll";
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var sb = new StringBuilder("-nologo -nostdlib+ -target:library -langversion:9.0 -debug:portable -utf8output\n");
@@ -42,7 +45,7 @@ namespace Crew
                 try { loc = a.Location; } catch { continue; }
                 if (!string.IsNullOrEmpty(loc) && File.Exists(loc)) Ref(loc);
             }
-            Ref(data + "/MonoBleedingEdge/lib/mono/unityjit-win32/Facades/netstandard.dll");
+            Ref(data + $"/MonoBleedingEdge/lib/mono/unityjit-{(windows ? "win32" : mac ? "macos" : "linux")}/Facades/netstandard.dll");
             refs = dir + "/refs.rsp";
             File.WriteAllText(refs, sb.ToString());
         }

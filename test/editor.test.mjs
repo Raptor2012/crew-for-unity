@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const project = path.resolve(process.argv[2]);
-const server = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'server', 'crew.mjs');
+const server = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package', 'Server~', 'crew.mjs');
 let failures = 0;
 const check = (name, ok, detail) => { if (!ok) failures++; console.log((ok ? 'ok    ' : 'FAIL  ') + name + (ok ? '' : '\n      ' + JSON.stringify(detail).slice(0, 900))); };
 
@@ -49,7 +49,7 @@ await A.tool('release');
 check('claims', (await A.tool('claim', { targets: ['Crew test/One'] })).claimed.length === 1);
 check('a claim someone else holds is refused', (await B.tool('claim', { targets: ['Crew test/One'] })).refused.length === 1);
 
-const state = async () => (await A.run(`var o = ${F('One')}; return o == null ? "gone" : o.transform.parent.name + o.transform.localPosition + o.transform.localEulerAngles + o.GetComponent<Light>().intensity + o.activeSelf + o.transform.childCount + o.GetComponents<Component>().Length + o.transform.parent.position;`)).result;
+const state = async () => (await A.run(`var o = ${F('One')}; return o == null ? "gone" : o.transform.parent.name + o.transform.localPosition + o.transform.localEulerAngles + o.GetComponent<Light>().intensity + o.activeSelf + o.transform.childCount + o.GetComponents<Component>().Length + o.transform.parent.position + o.GetComponent<Renderer>().sharedMaterial.GetInstanceID();`)).result;
 const start = await state();
 const blocked = async (name, code) => {
   const x = await B.run(code);
@@ -73,6 +73,7 @@ await B.run(`new GameObject("Loose").transform.SetParent(GameObject.Find("Crew t
 await blocked('reparent own object under it', `${F('Loose')}.transform.SetParent(${F('One')}.transform);`);
 await blocked('destroy with Undo', `Undo.DestroyObjectImmediate(${F('One')});`);
 await blocked('destroy a component', `Object.DestroyImmediate(${F('One')}.GetComponent<Light>());`);
+await blocked('swap its material', `${F('One')}.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("Sprites/Default"));`);
 await blocked('mixed run', `${F('Two')}.transform.position += Vector3.up; ${F('One')}.transform.position += Vector3.up;`);
 
 r = await B.run(`return ${F('Two')}.transform.localPosition.ToString();`);
@@ -80,6 +81,13 @@ check('a mixed run left the rest alone too', r.result === '(0.00, 0.00, 0.00)', 
 r = await B.run(`${F('Two')}.transform.localPosition = Vector3.one; throw new Exception("oops");`);
 const two = await B.run(`return ${F('Two')}.transform.localPosition.ToString();`);
 check('code that throws leaves nothing behind', /oops.*line 1/.test(r.error) && two.result === '(0.00, 0.00, 0.00)', { r, two });
+r = await B.run(`var m = new Material(Shader.Find("Sprites/Default")); m.name = "Crew red"; m.color = Color.red; ${F('Three')}.GetComponent<Renderer>().sharedMaterial = m;`);
+check('swapping a material shows up', /MeshRenderer/.test(r.changes?.join()), r);
+r = await B.run(`${F('Three')}.GetComponent<Renderer>().sharedMaterial.color = Color.green; throw new Exception("oops");`);
+const red = await B.run(`return ${F('Three')}.GetComponent<Renderer>().sharedMaterial.color.ToString();`);
+check('material edits are put back too', red.result === 'RGBA(1.000, 0.000, 0.000, 1.000)', { r, red });
+r = await B.run(`${F('Three')}.GetComponent<Renderer>().sharedMaterial.color = Color.green;`);
+check('editing a material shows up', /material Crew red/.test(r.changes?.join()), r);
 r = await B.run('var x = 1;\nint y = "no";');
 check('compile errors name the line', /line 2/.test(r.error), r);
 r = await B.run(`${F('Three')}.transform.localPosition = new Vector3(2, 0, 0);`, 'moving Three');
@@ -154,11 +162,20 @@ r = await A.run(`return Enumerable.Range(0, 4).Select(i => GameObject.Find("Crew
 check('four agents at once, every edit kept', JSON.stringify(r.result) === '[12.0,12.0,12.0,12.0]' || JSON.stringify(r.result) === '[12,12,12,12]', r);
 console.log(`      48 edits from 4 agents: median ${times[24]} ms, worst ${times[47]} ms`);
 
+// Dropped for being quiet, then heard from again.
+execFileSync('unity', ['command', 'script', 'eval', `Crew.State.Find("beta").seen = 0; return 1;`, '--project-path', project], { stdio: 'pipe' });
+for (let i = 0; i < 4; i++) { await A.tool('status'); await new Promise((s) => setTimeout(s, 1000)); }
+st = await A.tool('status');
+check('a quiet agent is dropped', !st.agents.some((a) => a.id === 'beta'), st);
+r = await B.run('return 7;');
+check('and comes back when it calls', r.result === 7, r);
+
 await Promise.all(crowd.map((c) => c.close()));
 await B.tool('leave');
-execFileSync('unity', ['command', 'script', 'eval', `Crew.State.ReleaseAll("you"); UnityEngine.Object.DestroyImmediate(UnityEngine.GameObject.Find("Crew test")); return 1;`, '--project-path', project], { stdio: 'pipe' });
+execFileSync('unity', ['command', 'script', 'eval', `Crew.State.ReleaseAll("you"); return 1;`, '--project-path', project], { stdio: 'pipe' });
+await A.run(`Object.DestroyImmediate(GameObject.Find("Crew test"));`);
 st = await A.tool('status');
-check('closing a client takes it off the list', st.agents.filter((a) => a.id !== 'you').length === 1, st);
+check('closing a client takes it off the list', !st.agents.some((a) => /^(beta|crowd)/.test(a.id)), st);
 await A.close(); await B.close();
 console.log(failures ? `\n${failures} failed` : '\nall passed');
 process.exit(failures ? 1 : 0);

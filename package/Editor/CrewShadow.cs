@@ -11,6 +11,7 @@ namespace Crew
         public string kind;      // created, deleted, moved, reparented, changed, added, removed
         public int go, parent;   // parent: what it was under before, for deleted and reparented
         public string path, what;
+        public string file;      // asset path, when this is a saved material
         public GameObject Object => EditorUtility.InstanceIDToObject(go) as GameObject;
         public override string ToString() => what == null ? $"{kind} {path}" : $"{kind} {path} ({what})";
     }
@@ -32,10 +33,13 @@ namespace Crew
         }
 
         // Component text by instance id, reused while Unity's own dirty counter hasn't moved.
-        static readonly Dictionary<int, (int dirty, string json)> cache = new Dictionary<int, (int, string)>();
+        static readonly Dictionary<int, (int dirty, int refs, string json)> cache = new Dictionary<int, (int, int, string)>();
+        static readonly Dictionary<int, (int crc, string json)> materialCache = new Dictionary<int, (int, string)>();
         static readonly List<Component> buffer = new List<Component>();
+        static readonly List<Material> slots = new List<Material>();
 
         readonly Dictionary<int, Node> nodes = new Dictionary<int, Node>();
+        readonly Dictionary<int, (int crc, string json)> materials = new Dictionary<int, (int, string)>();
         string scenes = "";
 
         public int Count => nodes.Count;
@@ -69,13 +73,37 @@ namespace Crew
                 if (c == null || c is Transform) continue;
                 var id = c.GetInstanceID();
                 var dirty = EditorUtility.GetDirtyCount(id);
+                var refs = Refs(c);
                 // Scripts can change their fields without Unity noticing, so those are always re-read.
-                if (c is MonoBehaviour || !cache.TryGetValue(id, out var e) || e.dirty != dirty)
-                    cache[id] = e = (dirty, EditorJsonUtility.ToJson(c));
+                if (c is MonoBehaviour || !cache.TryGetValue(id, out var e) || e.dirty != dirty || e.refs != refs)
+                    cache[id] = e = (dirty, refs, EditorJsonUtility.ToJson(c));
                 n.comps.Add(new Comp { id = id, type = c.GetType().Name, json = e.json, dirty = dirty });
             }
             for (var i = 0; i < t.childCount; i++) Walk(t.GetChild(i), n.id);
         }
+
+        // Swapping a mesh or a material doesn't move Unity's dirty counter, so watch those directly.
+        int Refs(Component c)
+        {
+            if (c is MeshFilter f) return f.sharedMesh == null ? 0 : f.sharedMesh.GetInstanceID();
+            if (!(c is Renderer r)) return 0;
+            r.GetSharedMaterials(slots);
+            var h = slots.Count;
+            foreach (var m in slots)
+            {
+                var id = m == null ? 0 : m.GetInstanceID();
+                h = h * 31 + id;
+                if (id == 0 || materials.ContainsKey(id) || EditorUtility.IsPersistent(m) && !AssetDatabase.GetAssetPath(m).StartsWith("Assets/")) continue;
+                var crc = m.ComputeCRC();
+                if (!materialCache.TryGetValue(id, out var e) || e.crc != crc) materialCache[id] = e = (crc, EditorJsonUtility.ToJson(m));
+                materials[id] = e;
+            }
+            if (c is SkinnedMeshRenderer s && s.sharedMesh != null) h = h * 31 + s.sharedMesh.GetInstanceID();
+            return h;
+        }
+
+        // Unity fills in parts of a material lazily, which moves the checksum but isn't an edit.
+        static bool Edited(Material m, (int crc, string json) old) => m != null && m.ComputeCRC() != old.crc && EditorJsonUtility.ToJson(m) != old.json;
 
         string PathOf(Node n)
         {
@@ -114,6 +142,12 @@ namespace Crew
             foreach (var a in after.nodes.Values)
                 if (!nodes.ContainsKey(a.id) && (a.parent == 0 || nodes.ContainsKey(a.parent)))
                     list.Add(new Change { kind = "created", go = a.id, path = after.PathOf(a) });
+            foreach (var b in materials)
+                if (EditorUtility.InstanceIDToObject(b.Key) is Material m && Edited(m, b.Value))
+                {
+                    var file = AssetDatabase.GetAssetPath(m);
+                    list.Add(new Change { kind = "changed", path = "material " + m.name, file = file == "" ? null : file });
+                }
             return list;
         }
 
@@ -155,6 +189,12 @@ namespace Crew
                     EditorUtility.SetDirty(comp);
                 }
             }
+            foreach (var b in materials)
+                if (EditorUtility.InstanceIDToObject(b.Key) is Material m && Edited(m, b.Value))
+                {
+                    EditorJsonUtility.FromJsonOverwrite(b.Value.json, m);
+                    if (EditorUtility.IsPersistent(m)) EditorUtility.SetDirty(m);
+                }
             return Diff(Take());
         }
 
@@ -168,6 +208,7 @@ namespace Crew
         {
             foreach (var c in changes)
             {
+                if (c.file != null) continue;
                 var go = c.Object;
                 if (go != null && go.scene.IsValid()) EditorSceneManager.MarkSceneDirty(go.scene);
                 else if (go == null) EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());

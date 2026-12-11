@@ -53,6 +53,8 @@ namespace Crew
 
         public static string PlayLabel => EditorApplication.isPlayingOrWillChangePlaymode ? "Play Mode: " + State.NameOf(PlayOwner) : null;
 
+        public static bool AgentPlaying => EditorApplication.isPlaying && !EditorApplication.isPaused && State.Find(PlayOwner) is Agent a && !a.Human;
+
         /// Any thread.
         public static string Forbidden(string code)
         {
@@ -66,6 +68,8 @@ namespace Crew
         {
             if (EditorApplication.isCompiling || EditorApplication.isUpdating) return "The Editor is still compiling or importing.";
             if (GUIUtility.hotControl != 0) return "The user is dragging something in the Editor.";
+            if (EditorApplication.isPlayingOrWillChangePlaymode && PlayOwner != State.You && State.Find(PlayOwner) == null)
+                return job.tool == "stop" ? null : "Play Mode was left running, and edits made now would be lost. Call stop first.";
             if (EditorApplication.isPlayingOrWillChangePlaymode && PlayOwner != job.agent) return $"{State.NameOf(PlayOwner)} is in Play Mode, and edits made now would be lost. Try again later.";
             if (job.tool == "play")
             {
@@ -92,7 +96,7 @@ namespace Crew
             if (job.tool == "status") return Status();
             if (job.tool == "compile_status") return CompileQueue.Status((int)job.args["ticket"]);
 
-            var agent = State.Find(job.agent);
+            var agent = State.Find(job.agent) ?? State.Return(job.agent);
             if (agent == null || agent.Human) return Err("Unknown agent id. Call join first, and pass the id it returns as agent.");
             switch (job.tool)
             {
@@ -251,7 +255,7 @@ namespace Crew
             if (failed is ConflictException) clashes.Add(failed.Message);
             foreach (var c in changes)
             {
-                var other = Owner(c, agent.id);
+                var other = c.file != null ? Foreign(State.ClaimOn(c.file), agent.id) : Owner(c, agent.id);
                 if (other != null) clashes.Add($"{c}, but {State.Describe(other)}");
             }
 
@@ -285,19 +289,22 @@ namespace Crew
                 if (g == null) continue;
                 State.TryClaim(agent.id, g, false, label);
             }
+            foreach (var f in changes.Select(c => c.file).Where(f => f != null).Distinct()) State.TryClaim(agent.id, f, false, label);
             agent.edits += changes.Count;
             State.Log(agent.id, changes.Count == 0 ? label + " (no scene changes)" : label);
             State.Changed();
-            reply["changes"] = new JArray(changes.Take(40).Select(c => c + (c.kind == "deleted" ? "" : " id:" + c.go)));
+            reply["changes"] = new JArray(changes.Take(40).Select(c => c + (c.kind == "deleted" || c.go == 0 ? "" : " id:" + c.go)));
             if (changes.Count > 40) reply["moreChanges"] = changes.Count - 40;
             reply["ms"] = new JObject { ["run"] = Math.Round(runMs, 1), ["check"] = Math.Round(checkMs + clock.Elapsed.TotalMilliseconds, 1), ["objects"] = after.Count };
             return reply;
         }
 
+        static Claim Foreign(Claim x, string agent) => x != null && x.agent != agent ? x : null;
+
         /// The claim of someone else's that this change runs into, or null.
         static Claim Owner(Change c, string agent)
         {
-            Claim Foreign(Claim x) => x != null && x.agent != agent ? x : null;
+            Claim Foreign(Claim x) => Tools.Foreign(x, agent);
             var go = c.Object;
             var mine = State.MadeBy(c.go, agent) || State.ClaimOn(c.go)?.agent == agent;
             var oldParent = c.parent == 0 ? null : EditorUtility.InstanceIDToObject(c.parent) as GameObject;

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Connects one AI agent to the Crew package in a running Unity Editor.
 //
+// Unity keeps a copy at <project>/Library/Crew/crew.mjs, which finds its own project.
+//
 //   node crew.mjs [--project <unity project>]                 MCP server on stdio
 //   node crew.mjs [--project <unity project>] <tool> k=v ...   one call from a shell
 //                                                              (k=@file reads the value from a file)
@@ -9,13 +11,16 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
 
+const VERSION = '0.2.0';
 const argv = process.argv.slice(2);
 let project = process.env.CREW_PROJECT;
 const flag = argv.indexOf('--project');
 if (flag >= 0) project = argv.splice(flag, 2)[1];
 if (!project) {
-  for (let d = process.cwd(); ; d = path.dirname(d)) {
+  const own = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  for (let d = fs.existsSync(path.join(own, 'ProjectSettings')) ? own : process.cwd(); ; d = path.dirname(d)) {
     if (fs.existsSync(path.join(d, 'ProjectSettings', 'ProjectVersion.txt'))) { project = d; break; }
     if (d === path.dirname(d)) break;
   }
@@ -40,7 +45,7 @@ function once(info, tool, args) {
 
 // Unity drops the socket on every domain reload and comes back on a new port.
 async function call(tool, args = {}) {
-  if (!project) throw new Error('No Unity project. Pass --project or set CREW_PROJECT.');
+  if (!project) throw new Error('No Unity project here. Run this from one, or pass --project <folder>.');
   const file = path.join(project, 'Library', 'Crew', 'bridge.json');
   for (const end = Date.now() + 180000; ;) {
     let info;
@@ -103,7 +108,9 @@ if (argv.length > 0) {
     const i = kv.indexOf('=');
     let v = kv.slice(i + 1);
     if (v.startsWith('@')) v = fs.readFileSync(v.slice(1), 'utf8');
-    else if (/^[[{]/.test(v)) v = JSON.parse(v);
+    else if (/^[[{]/.test(v)) {
+      try { v = JSON.parse(v); } catch { console.error(`${kv.slice(0, i)} isn't valid JSON: ${v}\nWrite lists like [0,1.5,-2] and ["Arena/Rock"].`); process.exit(1); }
+    }
     args[kv.slice(0, i)] = v;
   }
   try {
@@ -123,7 +130,7 @@ const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }
 
 async function handle(m) {
   if (m.method === 'initialize') {
-    return { protocolVersion: m.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'crew', version: '0.1.0' },
+    return { protocolVersion: m.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'crew', version: VERSION },
       instructions: 'You share one live Unity Editor with other agents and the user. Call join first and pass the id it returns to every other tool. Change the Editor only through these tools, so the others can see what you are doing and your edits don\'t collide.' };
   }
   if (m.method === 'ping') return {};
