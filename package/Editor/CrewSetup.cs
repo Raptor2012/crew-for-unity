@@ -19,6 +19,11 @@ namespace Crew
             public string name, file;
             bool? connected;
 
+            public virtual bool Here => true;
+
+            /// What is left for the user to do once connected, if anything.
+            public virtual void Finish() { }
+
             public bool Connected
             {
                 get
@@ -58,18 +63,46 @@ namespace Crew
         {
             public int timeout;
 
-            static JObject Parse(string text) => string.IsNullOrWhiteSpace(text) ? new JObject() : JObject.Parse(text);
+            protected static JObject Parse(string text) => string.IsNullOrWhiteSpace(text) ? new JObject() : JObject.Parse(text);
 
             protected override bool Has(string text) => (Parse(text)["mcpServers"] as JObject)?["crew"] != null;
 
             protected override string Add(string text)
             {
                 var root = Parse(text);
+                Add(root);
+                return root.ToString(Formatting.Indented) + "\n";
+            }
+
+            protected virtual void Add(JObject root)
+            {
                 if (!(root["mcpServers"] is JObject servers)) root["mcpServers"] = servers = new JObject();
                 var entry = Entry(Server);
                 if (timeout > 0) entry["timeoutSeconds"] = timeout;
                 servers["crew"] = entry;
-                return root.ToString(Formatting.Indented) + "\n";
+            }
+        }
+
+        /// Unity's own Assistant, when its package is in the project.
+        class UnityAi : JsonApp
+        {
+            bool? here;
+
+            public override bool Here => (here ?? (here = UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.unity.ai.assistant") != null)).Value;
+
+            protected override bool Has(string text) => base.Has(text) && (bool?)Parse(text)["enabled"] == true;
+
+            protected override void Add(JObject root)
+            {
+                base.Add(root);
+                root["enabled"] = true;
+                root["mcpServers"]["crew"] = Entry(Path.GetFullPath(Server).Replace('\\', '/')); // It may not start in the project folder.
+            }
+
+            public override void Finish()
+            {
+                SettingsService.OpenProjectSettings("Project/AI/Assistant MCP Extensions");
+                EditorUtility.DisplayDialog("Crew", "Two more steps, in the Project Settings window: set Tool Call Timeout to 300, and press Refresh File and Servers.", "OK");
             }
         }
 
@@ -87,6 +120,7 @@ namespace Crew
             new JsonApp { name = "Claude Code", file = ".mcp.json" },
             new TomlApp { name = "Codex", file = ".codex/config.toml" },
             new JsonApp { name = "Antigravity", file = ".agents/mcp_config.json", timeout = Timeout },
+            new UnityAi { name = "Unity AI", file = "UserSettings/mcp.json" },
         };
 
         /// Package folders move with every update, so agents run a copy that stays put.
@@ -117,17 +151,22 @@ namespace Crew
             var any = false;
             foreach (var app in apps) any |= app.Connected;
             EditorGUILayout.LabelField(any
-                ? "No agents here yet. Open the project folder in a connected app and ask it to use Crew."
+                ? "No agents here yet. Open this project in a connected app and ask it to use Crew."
                 : "Let your AI app work in this Editor. Adds Crew to its settings for this project.", EditorStyles.wordWrappedLabel);
             EditorGUILayout.Space(2);
             foreach (var app in apps)
+            {
+                if (!app.Here) continue;
                 using (new EditorGUI.DisabledScope(app.Connected))
                     if (GUILayout.Button(new GUIContent(app.Connected ? app.name + " is connected" : "Connect " + app.name, app.file)))
                     {
                         var error = app.Connect();
                         if (error != null) EditorUtility.DisplayDialog("Crew", error, "OK");
+                        else app.Finish();
+                        GUIUtility.ExitGUI();
                     }
-            if (GUILayout.Button("Copy config for another agent"))
+            }
+            if (GUILayout.Button("Copy config for any other agent"))
                 EditorGUIUtility.systemCopyBuffer = new JObject { ["mcpServers"] = new JObject { ["crew"] = Entry(Path.GetFullPath(Server).Replace('\\', '/')) } }.ToString(Formatting.Indented);
         }
     }

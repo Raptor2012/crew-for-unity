@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- **Window > Crew** connects Unity AI, when its package is in the project.
+
 ## 0.2.1
 
 - **Window > Crew** connects Codex and Antigravity too, each in one click.

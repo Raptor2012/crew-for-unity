@@ -1,8 +1,8 @@
 {
   "name": "com.raptor2012.crew",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "displayName": "Crew",
-  "description": "Several AI agents working in one Unity Editor at the same time. See who is changing what, keep agents off each other's work, and have them compile together.",
+  "description": "Several AI agents working in one Unity Editor at the same time. Works with any AI agent that speaks MCP. See who is changing what, keep agents off each other's work, and have them compile together.",
   "unity": "6000.0",
   "author": {
     "name": "Sanket Das",
@@ -23,6 +23,7 @@
     "claude",
     "codex",
     "antigravity",
+    "unity-ai",
     "editor",
     "multi-agent"
   ],

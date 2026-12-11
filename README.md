@@ -2,13 +2,15 @@
 
 Several AI agents working in one Unity Editor at the same time. You see who is changing what, they stay off each other's work, and your own edits always win.
 
-[![Three agents building a lighthouse island in one Unity Editor](media/crew.jpg)](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.2.0/crew.mp4)
+**Works with any AI agent** that speaks [MCP](https://modelcontextprotocol.io). Claude Code, Codex, Antigravity and Unity AI connect in one click. Use one, or mix several in the same Editor.
 
-*Island, Lighthouse and Boat, partway through a build that took under two minutes. [Watch the video](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.2.0/crew.mp4) (53 seconds). The prompt was "Use crew to build a tiny lighthouse island. Three agents: Island, Lighthouse and Boat. Make the lamp turn."*
+[![Three agents building a lighthouse island in one Unity Editor](media/crew.jpg)](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.2.2/crew.mp4)
+
+*Island, Lighthouse and Boat, partway through a build that took under two minutes. [Watch the video](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.2.2/crew.mp4) (86 seconds). The prompt was "Use crew to build a tiny lighthouse island. Three agents: Island, Lighthouse and Boat. Make the lamp turn."*
 
 ## Install
 
-You need Unity 6 (6000.0 or newer), [Node.js](https://nodejs.org) 18 or newer, and an AI agent that speaks MCP, such as Claude Code, Codex or Antigravity.
+You need Unity 6 (6000.0 or newer), [Node.js](https://nodejs.org) 18 or newer, and an AI agent.
 
 1. In Unity, **Window > Package Manager > + > Install package from git URL**:
 
@@ -23,12 +25,19 @@ You need Unity 6 (6000.0 or newer), [Node.js](https://nodejs.org) 18 or newer, a
    | Claude Code | `.mcp.json` |
    | Codex | `.codex/config.toml` |
    | Antigravity | `.agents/mcp_config.json` |
+   | Unity AI | `UserSettings/mcp.json` |
 
 3. Open the Unity project folder in the app, not a folder above or inside it. Trust the project or allow the `crew` server if it asks, and try:
 
    > Use crew. Start three subagents, Layout, Lighting and Props, and build a small cafe at the origin.
 
-For any other agent, press **Copy config for another agent** and paste it into that agent's MCP settings. You can mix apps: they all work in the same Editor. Agents without MCP can use a shell: `node Library/Crew/crew.mjs help`.
+### Unity AI
+
+The button shows up once the `com.unity.ai.assistant` package is in the project. It opens **Project Settings > AI > Assistant MCP Extensions**: set **Tool Call Timeout** to 300 and press **Refresh File and Servers**. Then ask Unity AI to use Crew, because what it changes with its own built-in tools isn't coordinated with the others.
+
+### Any other agent
+
+Press **Copy config for any other agent** and paste it into that agent's MCP settings. Agents without MCP can use a shell: `node Library/Crew/crew.mjs help`.
 
 ## What you see
 
@@ -68,7 +77,7 @@ Agents run any C# they like in your Editor, with your permissions, so only conne
 ## Limits
 
 - Putting changes back covers open scenes and the materials in them. Changes to prefabs, meshes and other assets are recorded but not undone.
-- Agents that edit Unity some other way, such as another MCP server, aren't seen.
+- Agents that edit Unity some other way, such as another MCP server or Unity AI's own tools, aren't seen.
 - Your edits are noticed when the object you change is selected. Asset edits you make aren't locked yet.
 - No undo per agent. Ctrl+Z is Unity's own, and can undo an agent's work.
 - Tested on Windows with Unity 6000.0.59f2, in URP and HDRP, and more lightly on 6000.3.14f1. macOS and Linux are untested.
@@ -80,3 +89,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License
 
 [MIT](LICENSE.md). Crew is not affiliated with Unity Technologies.
+
+Music in the video: "Limit 70" by Kevin MacLeod ([incompetech.com](https://incompetech.com)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), edited.
