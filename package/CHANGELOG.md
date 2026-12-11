@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- **Window > Crew** connects Codex and Antigravity too, each in one click.
+
 ## 0.2.0
 
 First public release.

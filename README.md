@@ -8,7 +8,7 @@ Several AI agents working in one Unity Editor at the same time. You see who is c
 
 ## Install
 
-You need Unity 6 (6000.0 or newer), [Node.js](https://nodejs.org) 18 or newer, and an AI agent that speaks MCP, such as Claude Code.
+You need Unity 6 (6000.0 or newer), [Node.js](https://nodejs.org) 18 or newer, and an AI agent that speaks MCP, such as Claude Code, Codex or Antigravity.
 
 1. In Unity, **Window > Package Manager > + > Install package from git URL**:
 
@@ -16,12 +16,19 @@ You need Unity 6 (6000.0 or newer), [Node.js](https://nodejs.org) 18 or newer, a
    https://github.com/Raptor2012/crew-for-unity.git?path=package
    ```
 
-2. Open **Window > Crew** and press **Connect Claude Code**. This adds Crew to the project's `.mcp.json`.
-3. Start Claude Code in the project folder, allow the `crew` server when it asks, and try:
+2. Open **Window > Crew** and connect the apps you use. Each button adds Crew to that app's settings for this project:
+
+   | App | File |
+   | --- | --- |
+   | Claude Code | `.mcp.json` |
+   | Codex | `.codex/config.toml` |
+   | Antigravity | `.agents/mcp_config.json` |
+
+3. Open the Unity project folder in the app, not a folder above or inside it. Trust the project or allow the `crew` server if it asks, and try:
 
    > Use crew. Start three subagents, Layout, Lighting and Props, and build a small cafe at the origin.
 
-For any other agent, press **Copy config for another agent** and paste it into that agent's MCP settings. Agents without MCP can use a shell: `node Library/Crew/crew.mjs help`.
+For any other agent, press **Copy config for another agent** and paste it into that agent's MCP settings. You can mix apps: they all work in the same Editor. Agents without MCP can use a shell: `node Library/Crew/crew.mjs help`.
 
 ## What you see
 
