@@ -15,8 +15,8 @@ namespace Crew
     /// thread and never triggers a domain reload.
     public static class Compiler
     {
-        const string Usings = "using System; using System.Collections.Generic; using System.IO; using System.Linq; using UnityEngine; using UnityEditor; using UnityEditor.SceneManagement; using UnityEngine.SceneManagement; using Object = UnityEngine.Object;";
-        static readonly Regex Destroy = new Regex(@"(?:\b(?:UnityEngine\s*\.\s*)?(?:Object|GameObject|Component|ScriptableObject)\s*\.\s*|(?<![\w.]))DestroyImmediate\s*\(");
+        const string Usings = "using System; using System.Collections.Generic; using System.IO; using System.Linq; using UnityEngine; using UnityEngine.Rendering; using UnityEditor; using UnityEditor.SceneManagement; using UnityEngine.SceneManagement; using Object = UnityEngine.Object;";
+        static readonly Regex Destroy = new Regex(@"(?:\b(?:UnityEngine\s*\.\s*)?(?:Object|GameObject|Component|ScriptableObject)\s*\.\s*|(?<![\w.]))Destroy(?:Immediate)?\s*\(");
         static readonly Regex Error = new Regex(@"\((\d+),\d+\): error (CS\d+: .*)$", RegexOptions.Multiline);
 
         static string dir, dotnet, csc, refs;
@@ -67,27 +67,39 @@ namespace Crew
             }
             var n = Interlocked.Increment(ref counter);
             var stem = $"{dir}/run-{pid}-{n}-{Guid.NewGuid():N}";
+            var live = Live.LiveDll;
             File.WriteAllText(stem + ".cs",
                 Usings + "\n" + own + "#pragma warning disable\npublic static class CrewRun" + n + " { public static object Go() {\n#line " + (first + 1) + " \"agent.cs\"\n" +
                 string.Join("\n", lines.Skip(first)) + "\n#line hidden\nreturn null; } }\n");
             try
             {
-                var p = new Process { StartInfo = new ProcessStartInfo(dotnet, $"\"{csc}\" -shared -noconfig @\"{refs}\" -out:\"{stem}.dll\" \"{stem}.cs\"")
-                    { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8 } };
-                p.StartInfo.EnvironmentVariables["DOTNET_HOST_PATH"] = dotnet;
-                p.Start();
-                var output = p.StandardOutput.ReadToEnd();
-                p.WaitForExit();
-                if (p.ExitCode != 0)
-                {
-                    var errors = Error.Matches(output).Cast<Match>().Select(m => $"line {m.Groups[1].Value}: {m.Groups[2].Value.Trim()}").Take(12).ToList();
-                    return "The code doesn't compile, so nothing ran.\n" + (errors.Count > 0 ? string.Join("\n", errors) : output.Trim());
-                }
+                var error = Csc($"{(live == null ? "" : $"-r:\"{live}\" ")}-out:\"{stem}.dll\" \"{stem}.cs\"");
+                if (error != null) return "The code doesn't compile, so nothing ran.\n" + error;
                 dll = File.ReadAllBytes(stem + ".dll");
                 pdb = File.ReadAllBytes(stem + ".pdb");
                 return null;
             }
             finally { foreach (var ext in new[] { ".cs", ".dll", ".pdb" }) try { File.Delete(stem + ext); } catch { } }
+        }
+
+        /// Any thread. Builds whole script files for a running game. Returns an error message, or null.
+        public static string BuildScripts(string[] files, out string dll)
+        {
+            dll = $"{dir}/run-live-{pid}-{Interlocked.Increment(ref counter)}-{Guid.NewGuid():N}.dll";
+            return Csc($"-out:\"{dll}\" " + string.Join(" ", files.Select(f => "\"" + f + "\"")));
+        }
+
+        static string Csc(string args)
+        {
+            var p = new Process { StartInfo = new ProcessStartInfo(dotnet, $"\"{csc}\" -shared -noconfig @\"{refs}\" {args}")
+                { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8 } };
+            p.StartInfo.EnvironmentVariables["DOTNET_HOST_PATH"] = dotnet;
+            p.Start();
+            var output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+            if (p.ExitCode == 0) return null;
+            var errors = Error.Matches(output).Cast<Match>().Select(m => $"line {m.Groups[1].Value}: {m.Groups[2].Value.Trim()}").Take(12).ToList();
+            return errors.Count > 0 ? string.Join("\n", errors) : output.Trim();
         }
     }
 }

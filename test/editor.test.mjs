@@ -144,12 +144,12 @@ check('compiles again', r.compiled === true, r);
 // Play Mode.
 r = await A.tool('play');
 check('enters Play Mode', r.playing, r);
-t = Date.now();
-const held = B.run(`return ${F('Three')} != null && !EditorApplication.isPlaying;`);
-await new Promise((s) => setTimeout(s, 6000));
-await A.tool('stop');
-r = await held;
-check("another agent's edit waits until Play Mode ends", r.result === true && Date.now() - t > 5500, { r, ms: Date.now() - t });
+r = await B.run(`return EditorApplication.isPlaying;`);
+check('another agent works in the running game', r.result === true, r);
+r = await A.tool('stop');
+check('one agent cannot stop it under another', /is working in the running game/.test(r.error), r);
+execFileSync('unity', ['command', 'script', 'eval', 'UnityEditor.EditorApplication.isPlaying = false; return 1;', '--project-path', project], { stdio: 'pipe' });
+await new Promise((s) => setTimeout(s, 4000));
 
 // Everyone at once.
 const crowd = await Promise.all([...Array(4)].map(async (_, i) => { const c = new Client(); await c.join('Crowd ' + (i + 1)); await c.run(`var g = new GameObject("Crowd ${i}"); g.transform.SetParent(GameObject.Find("Crew test").transform);`); return c; }));
@@ -164,8 +164,8 @@ console.log(`      48 edits from 4 agents: median ${times[24]} ms, worst ${times
 
 // Dropped for being quiet, then heard from again.
 execFileSync('unity', ['command', 'script', 'eval', `Crew.State.Find("beta").seen = 0; return 1;`, '--project-path', project], { stdio: 'pipe' });
-for (let i = 0; i < 4; i++) { await A.tool('status'); await new Promise((s) => setTimeout(s, 1000)); }
-st = await A.tool('status');
+// Looked at often, because the server's once-a-minute ping brings the agent back.
+for (let i = 0; i < 40; i++) { st = await A.tool('status'); if (!st.agents.some((a) => a.id === 'beta')) break; await new Promise((s) => setTimeout(s, 100)); }
 check('a quiet agent is dropped', !st.agents.some((a) => a.id === 'beta'), st);
 r = await B.run('return 7;');
 check('and comes back when it calls', r.result === 7, r);

@@ -129,9 +129,12 @@ namespace Crew
             try
             {
                 var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(Setup).Assembly);
-                var from = package.resolvedPath + "/Server~/crew.mjs";
-                var text = File.ReadAllText(from);
-                if (!File.Exists(Server) || File.ReadAllText(Server) != text) File.WriteAllText(Server, text);
+                foreach (var from in Directory.GetFiles(package.resolvedPath + "/Server~", "*.mjs"))
+                {
+                    var to = Path.GetDirectoryName(Server) + "/" + Path.GetFileName(from);
+                    var text = File.ReadAllText(from);
+                    if (!File.Exists(to) || File.ReadAllText(to) != text) File.WriteAllText(to, text);
+                }
             }
             catch (System.Exception e) { Debug.LogWarning("Crew couldn't copy its agent server: " + e.Message); }
         }

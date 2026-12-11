@@ -53,9 +53,24 @@ Press **Copy config for any other agent** and paste it into that agent's MCP set
 - Every run is compared with the scene before it. If it touched something another agent holds, or threw an error, all its scene and material changes are put back and the agent is told why.
 - Anything you change by hand while agents are connected is locked against them until you press **Unlock**.
 - Auto Refresh is off while agents are connected. `compile` waits for agents that are mid-edit, then imports and compiles once for everyone. Switching back to the Unity window triggers it too.
-- Play Mode belongs to whoever started it. Other agents' edits wait.
 
 Agents run C# through Unity's own compiler, in memory, so ordinary edits never trigger a script reload. With four agents working at once, an edit takes about a third of a second.
+
+## The quick way
+
+Type what you want in the box at the top of **Window > Crew** (Ctrl+Shift+K, or Cmd+Shift+K on a Mac) and press Enter. Agents in other apps get the same thing as the `do` tool.
+
+Most of the time an agent takes goes on taking turns: ask for something, wait, read the answer, ask again. Here the AI gets the scene up front, splits a big job between several writers, and each piece appears in Unity the moment it is written.
+
+You can ask for several things at once. A quick change takes about 10 seconds and a small scene about half a minute. It needs Claude Code or Codex installed and signed in, uses that plan, and is about twice as fast with Claude Code.
+
+## Working in a running game
+
+Press Play once and leave it running. You and every agent can keep changing the game while you play it: move, add and delete things, light the scene, tune values, and write new scripts, which start working at once without a reload.
+
+When you stop, Crew keeps what you and the agents changed and drops what the game moved by itself. It is one Undo step. To drop everything instead, press **Don't keep** in **Window > Crew** before you stop.
+
+Your changes also survive the game restarting a level or loading another one. Changes to scripts the game was already using wait until you stop.
 
 ## Tools agents get
 
@@ -63,6 +78,7 @@ Agents run C# through Unity's own compiler, in memory, so ordinary edits never t
 | --- | --- |
 | `join`, `leave` | Arrive under a name, and go |
 | `status` | Who is here and what they hold |
+| `do` | Say what you want, and get it the quick way |
 | `run` | Run C# in the Editor |
 | `claim`, `release` | Reserve objects or files, and give them back |
 | `edit_file` | Create or edit a script or text file |
@@ -78,6 +94,7 @@ Agents run any C# they like in your Editor, with your permissions, so only conne
 
 - Putting changes back covers open scenes and the materials in them. Changes to prefabs, meshes and other assets are recorded but not undone.
 - Agents that edit Unity some other way, such as another MCP server or Unity AI's own tools, aren't seen.
+- In a running game, changes to objects the game itself spawned aren't kept.
 - Your edits are noticed when the object you change is selected. Asset edits you make aren't locked yet.
 - No undo per agent. Ctrl+Z is Unity's own, and can undo an agent's work.
 - Tested on Windows with Unity 6000.0.59f2, in URP and HDRP, and more lightly on 6000.3.14f1. macOS and Linux are untested.

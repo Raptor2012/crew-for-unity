@@ -9,7 +9,7 @@ namespace Crew
 {
     public class Agent
     {
-        public string id, name, task = "", status = "";
+        public string id, name, task = "", status = "", team;   // team: helpers on the same job don't get in each other's way
         public int color;
         public double joined, seen, acted;
         public int edits, conflicts;
@@ -109,7 +109,7 @@ namespace Crew
 
         public static string NameOf(string id) => id == You ? "You" : Find(id)?.name ?? id ?? "Outside";
 
-        public static Agent Join(string name, string task)
+        public static Agent Join(string name, string task, string team = null)
         {
             name = string.IsNullOrWhiteSpace(name) ? "Agent" : name.Trim();
             if (name.Length > 24) name = name.Substring(0, 24);
@@ -120,7 +120,7 @@ namespace Crew
             while (Find(id) != null) id = baseId + "-" + ++n;
             s.away.RemoveAll(x => x.id == id);
             if (n > 1) name += " " + n;
-            var a = new Agent { id = id, name = name, task = task ?? "", color = Enumerable.Range(0, 1000).First(i => i >= s.agents.Count || !s.agents.Any(x => !x.Human && x.color == i)), joined = Now, seen = Now };
+            var a = new Agent { id = id, name = name, task = task ?? "", team = team, color = Enumerable.Range(0, 1000).First(i => i >= s.agents.Count || !s.agents.Any(x => !x.Human && x.color == i)), joined = Now, seen = Now };
             s.agents.Add(a);
             Log(id, "joined" + (a.task == "" ? "" : ": " + a.task));
             UpdateAutoRefresh();
@@ -192,6 +192,9 @@ namespace Crew
         public static bool IsAncestorOfClaim(int obj) => ancestors.Contains(obj);
 
         public static void Made(int obj, string agent) => s.makers[obj] = agent;
+        /// The same agent, or two helpers on the same job.
+        public static bool Together(string a, string b) => a == b || Find(a)?.team is string team && Find(b)?.team == team;
+
         public static bool MadeBy(int obj, string agent) => s.makers.TryGetValue(obj, out var m) && m == agent;
 
         /// The claim covering an object: its own, or the nearest claimed ancestor's. An automatic claim
@@ -213,7 +216,7 @@ namespace Crew
         public static Claim LockedAbove(GameObject go, string agent)
         {
             for (var t = go.transform.parent; t != null; t = t.parent)
-                if (byObj.TryGetValue(t.gameObject.GetInstanceID(), out var c) && c.pinned && c.agent != agent) return c;
+                if (byObj.TryGetValue(t.gameObject.GetInstanceID(), out var c) && c.pinned && !Together(c.agent, agent)) return c;
             return null;
         }
 
@@ -236,7 +239,7 @@ namespace Crew
             if (!ancestors.Contains(obj)) return null;
             foreach (var c in s.claims)
             {
-                if (c.path != null || c.agent == agent) continue;
+                if (c.path != null || Together(c.agent, agent)) continue;
                 var go = EditorUtility.InstanceIDToObject(c.obj) as GameObject;
                 if (go == null) continue;
                 for (var t = go.transform.parent; t != null; t = t.parent)
@@ -250,8 +253,8 @@ namespace Crew
         {
             var id = go.GetInstanceID();
             var other = Covering(go);
-            if (other == null || other.agent == agent) other = ForeignBelow(id, agent);
-            if (other != null && other.agent != agent) return other;
+            if (other == null || Together(other.agent, agent)) other = ForeignBelow(id, agent);
+            if (other != null && !Together(other.agent, agent)) return other;
             var c = ClaimOn(id);
             if (c == null)
             {
@@ -267,7 +270,7 @@ namespace Crew
         public static Claim TryClaim(string agent, string path, bool pinned, string doing)
         {
             var c = ClaimOn(path);
-            if (c != null && c.agent != agent) return c;
+            if (c != null && !Together(c.agent, agent)) return c;
             if (c == null)
             {
                 c = new Claim { path = path, agent = agent, label = path };

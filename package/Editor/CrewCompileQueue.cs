@@ -76,7 +76,7 @@ namespace Crew
         {
             if (s.phase == "queued")
             {
-                if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+                if (EditorApplication.isPlayingOrWillChangePlaymode || Live.Settling) return;
                 if (Blockers().Any() && State.Now - s.asked < WaitForOthers) return;
                 s.phase = "compiling";
                 s.errors.Clear();

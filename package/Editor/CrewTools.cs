@@ -19,15 +19,20 @@ namespace Crew
     /// DestroyImmediate in agent code is rewritten to this: it checks ownership first and can be undone.
     public static class Guard
     {
+        // Destroy waits for the end of the frame, after Crew has looked at what changed.
+        public static void Destroy(Object o, float delay) => Destroy(o);
+
         public static void Destroy(Object o, bool allowAssets = false)
         {
             if (o == null) return;
             var go = o as GameObject;
             if (go == null && o is Component comp) go = comp.gameObject;
             if (go == null || EditorUtility.IsPersistent(o) || (go.hideFlags & HideFlags.DontSaveInEditor) != 0) { Object.DestroyImmediate(o, allowAssets); return; }
-            var c = State.Covering(go);
-            if (c == null || c.agent == State.Current) c = State.ForeignBelow(go.GetInstanceID(), State.Current);
-            if (c != null && c.agent != State.Current) throw new ConflictException($"can't delete {State.PathOf(go)}, because {State.Describe(c)}");
+            // Your own things are yours to delete, wherever they sit.
+            var mine = State.MadeBy(go.GetInstanceID(), State.Current) || Tools.Before != null && !Tools.Before.Has(go.GetInstanceID());
+            var c = mine ? State.ClaimOn(go.GetInstanceID()) : State.Covering(go);
+            if (c == null || State.Together(c.agent, State.Current)) c = State.ForeignBelow(go.GetInstanceID(), State.Current);
+            if (c != null && !State.Together(c.agent, State.Current)) throw new ConflictException($"can't delete {State.PathOf(go)}, because {State.Describe(c)}");
             Undo.DestroyObjectImmediate(o);
         }
     }
@@ -51,9 +56,12 @@ namespace Crew
             };
         }
 
+        /// The scene as it was when the running command started.
+        public static Shadow Before;
+
         public static string PlayLabel => EditorApplication.isPlayingOrWillChangePlaymode ? "Play Mode: " + State.NameOf(PlayOwner) : null;
 
-        public static bool AgentPlaying => EditorApplication.isPlaying && !EditorApplication.isPaused && State.Find(PlayOwner) is Agent a && !a.Human;
+        public static bool KeepRunning => EditorApplication.isPlaying && !EditorApplication.isPaused && State.AgentCount > 0;
 
         /// Any thread.
         public static string Forbidden(string code)
@@ -68,17 +76,15 @@ namespace Crew
         {
             if (EditorApplication.isCompiling || EditorApplication.isUpdating) return "The Editor is still compiling or importing.";
             if (GUIUtility.hotControl != 0) return "The user is dragging something in the Editor.";
-            if (EditorApplication.isPlayingOrWillChangePlaymode && PlayOwner != State.You && State.Find(PlayOwner) == null)
-                return job.tool == "stop" ? null : "Play Mode was left running, and edits made now would be lost. Call stop first.";
-            if (EditorApplication.isPlayingOrWillChangePlaymode && PlayOwner != job.agent) return $"{State.NameOf(PlayOwner)} is in Play Mode, and edits made now would be lost. Try again later.";
-            if (job.tool == "play")
+            if (EditorApplication.isPlaying != EditorApplication.isPlayingOrWillChangePlaymode || Live.Settling) return "The game is starting or stopping.";
+            if (job.tool == "play" && !EditorApplication.isPlaying)
             {
-                var busy = State.Agents.FirstOrDefault(a => !a.Human && a.id != job.agent && a.Busy);
+                var busy = State.Agents.FirstOrDefault(a => !a.Human && !State.Together(a.id, job.agent) && a.Busy);
                 if (busy != null) return $"{busy.name} is still editing.";
             }
             if (job.tool == "run" && Regex.IsMatch((string)job.args["code"] ?? "", @"\b(OpenScene|NewScene|CloseScene)\s*\("))
             {
-                var c = State.Claims.FirstOrDefault(x => x.path == null && x.agent != job.agent);
+                var c = State.Claims.FirstOrDefault(x => x.path == null && !State.Together(x.agent, job.agent));
                 if (c != null) return $"Can't change scenes, because {State.Describe(c)}.";
             }
             return null;
@@ -88,12 +94,13 @@ namespace Crew
         {
             if (job.tool == "join")
             {
-                var a = State.Join((string)job.args["name"], (string)job.args["task"]);
+                var a = State.Join((string)job.args["name"], (string)job.args["task"], (string)job.args["team"]);
                 var r = Status();
                 r["agent"] = a.id;
                 return r;
             }
             if (job.tool == "status") return Status();
+            if (job.tool == "context") return Context.Read();
             if (job.tool == "compile_status") return CompileQueue.Status((int)job.args["ticket"]);
 
             var agent = State.Find(job.agent) ?? State.Return(job.agent);
@@ -110,14 +117,21 @@ namespace Crew
                 case "compile":
                     State.Log(agent.id, "asked to compile");
                     State.Changed();
-                    return new JObject { ["ticket"] = CompileQueue.Request(agent.id) };
+                    var ticket = CompileQueue.Request(agent.id);
+                    if (EditorApplication.isPlaying) return new JObject { ["note"] = "The game is running, so this happens when it stops. Scripts written since it started are already live." };
+                    return new JObject { ["ticket"] = ticket };
+                case "load": return Live.Load(agent.id, (string)job.args["dll"], (string)job.args["path"]);
                 case "play":
                     if (EditorApplication.isPlaying) return new JObject { ["playing"] = true };
+                    if (EditorUtility.scriptCompilationFailed) return Err("The game can't start until the scripts compile. Run compile to see the errors.");
                     PlayOwner = agent.id;
                     State.Log(agent.id, "started Play Mode");
                     EditorApplication.EnterPlaymode();
                     return new JObject { ["playing"] = true };
                 case "stop":
+                    if (EditorApplication.isPlaying && PlayOwner == State.You) return Err("The user is playing, so only they can stop it. You can keep working while it runs.");
+                    var other = State.Agents.FirstOrDefault(a => !a.Human && !State.Together(a.id, agent.id) && State.Now - a.acted < 30);
+                    if (EditorApplication.isPlaying && other != null) return Err($"{other.name} is working in the running game, so it wasn't stopped. You can keep working while it runs.");
                     if (EditorApplication.isPlaying) { State.Log(agent.id, "stopped Play Mode"); EditorApplication.ExitPlaymode(); }
                     return new JObject { ["playing"] = false };
             }
@@ -218,15 +232,22 @@ namespace Crew
 
             var playing = EditorApplication.isPlaying;
             var clock = Stopwatch.StartNew();
-            var before = playing ? null : Shadow.Take();
+            var before = Before = Shadow.Take();
             var checkMs = clock.Elapsed.TotalMilliseconds;
             Undo.IncrementCurrentGroup();
             Undo.SetCurrentGroupName(agent.name + ": " + label);
             var group = Undo.GetCurrentGroup();
 
+            State.Current = agent.id;
+            Live.Busy = true;
+            try { return Run(agent, job, entry, type, label, logs, OnLog, playing, before, checkMs, group, clock); }
+            finally { Live.Busy = false; Before = null; }
+        }
+
+        static JObject Run(Agent agent, Job job, MethodInfo entry, Type type, string label, List<string> logs, Application.LogCallback OnLog, bool playing, Shadow before, double checkMs, int group, Stopwatch clock)
+        {
             object value = null;
             Exception failed = null;
-            State.Current = agent.id;
             Application.logMessageReceived += OnLog;
             clock.Restart();
             try { value = entry.Invoke(null, null); }
@@ -238,8 +259,6 @@ namespace Crew
             if (logs.Count > 0) reply["logs"] = new JArray(logs);
             if (failed != null) reply["error"] = failed.GetType().Name + ": " + failed.Message + At(failed, type.Name);
             else if (value != null) reply["result"] = Show(value, 0);
-            if (playing) { State.Log(agent.id, label + " (Play Mode)"); State.Changed(); return reply; }
-
             clock.Restart();
             Undo.FlushUndoRecordObjects();
             var after = Shadow.Take();
@@ -281,7 +300,13 @@ namespace Crew
                 return reply;
             }
 
+            after.KeepGlow();
             Shadow.MarkDirty(changes);
+            if (playing && changes.Count > 0)
+            {
+                var brief = Live.Record(before, after, agent.id);
+                reply["note"] = "The game is running. This stays in the scene when it stops." + (brief.Count == 0 ? "" : $" Not what you did to {string.Join(", ", brief.Take(4))}{(brief.Count > 4 ? " and others" : "")}: the game made that itself, so it goes when the game stops. To keep it, change its prefab or the script that makes it.");
+            }
             foreach (var c in changes) if (c.kind == "created") State.Made(c.go, agent.id);
             foreach (var id in changes.Select(c => c.go).Distinct())
             {
@@ -299,7 +324,7 @@ namespace Crew
             return reply;
         }
 
-        static Claim Foreign(Claim x, string agent) => x != null && x.agent != agent ? x : null;
+        static Claim Foreign(Claim x, string agent) => x != null && !State.Together(x.agent, agent) ? x : null;
 
         /// The claim of someone else's that this change runs into, or null.
         static Claim Owner(Change c, string agent)
@@ -311,7 +336,7 @@ namespace Crew
             if (c.kind == "deleted")
                 return Foreign(State.ClaimOn(c.go))
                     ?? (mine ? null : Foreign(State.Covering(oldParent)))
-                    ?? State.Claims.FirstOrDefault(x => x.path == null && x.agent != agent && EditorUtility.InstanceIDToObject(x.obj) == null);
+                    ?? State.Claims.FirstOrDefault(x => x.path == null && !State.Together(x.agent, agent) && EditorUtility.InstanceIDToObject(x.obj) == null);
             if (go == null) return null;
             // Adding under something is fine unless it was claimed on purpose.
             if (c.kind == "created") return State.LockedAbove(go, agent);
@@ -380,10 +405,12 @@ namespace Crew
                 File.WriteAllText(path, text.Substring(0, at) + (string)args["new"] + text.Substring(at + old.Length));
             }
             CompileQueue.Wrote(path, agent.id);
+            var isNew = Live.IsNew(path);
             agent.edits++;
             State.Log(agent.id, "wrote " + path);
             State.Changed();
-            return new JObject { ["wrote"] = path, ["note"] = "Unity sees it after the compile tool runs." };
+            if (isNew) return new JObject { ["wrote"] = path, ["build"] = path };
+            return new JObject { ["wrote"] = path, ["note"] = EditorApplication.isPlaying ? "The running game keeps the old version until it stops. To try something now, change values with run, or write a new script." : "Unity sees it after the compile tool runs." };
         }
 
         // ---- look
@@ -393,6 +420,7 @@ namespace Crew
             Vector3 V(JToken t) => new Vector3((float)t[0], (float)t[1], (float)t[2]);
             var target = (string)args["target"];
             Vector3 eye, at;
+            var fov = 60f;
             if (target != null)
             {
                 var found = FindObjects(target);
@@ -400,6 +428,12 @@ namespace Crew
                 var b = BoundsOf(found[0]);
                 at = b.center;
                 eye = at + new Vector3(1, 0.7f, -1).normalized * (b.extents.magnitude * 2.2f + 0.3f);
+            }
+            else if ((string)args["through"] == "game" && Camera.main != null)
+            {
+                eye = Camera.main.transform.position;
+                at = eye + Camera.main.transform.forward;
+                fov = Camera.main.fieldOfView;
             }
             else if (args["from"] != null && args["to"] != null) { eye = V(args["from"]); at = V(args["to"]); }
             else if (SceneView.lastActiveSceneView != null)
@@ -422,7 +456,7 @@ namespace Crew
                 c.enabled = false;
                 c.nearClipPlane = 0.05f;
                 c.farClipPlane = 500;
-                c.fieldOfView = 60;
+                c.fieldOfView = fov;
                 cam.transform.position = eye;
                 if (at != eye) cam.transform.LookAt(at);
                 c.targetTexture = rt;

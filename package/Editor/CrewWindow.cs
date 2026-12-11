@@ -19,9 +19,18 @@ namespace Crew
 
         void OnGUI()
         {
+            Ask.OnGUI();
             var agents = State.Agents.Where(a => !a.Human).ToList();
             var busy = CompileQueue.Label ?? Tools.PlayLabel;
             if (busy != null) EditorGUILayout.HelpBox(busy, MessageType.None);
+
+            if (EditorApplication.isPlaying && Live.Count > 0)
+            {
+                EditorGUILayout.BeginHorizontal();
+                EditorGUILayout.LabelField(Live.Count == 1 ? "1 change to keep when you stop" : Live.Count + " changes to keep when you stop");
+                if (GUILayout.Button("Don't keep", EditorStyles.miniButton, GUILayout.Width(80))) Live.Discard();
+                EditorGUILayout.EndHorizontal();
+            }
 
             scroll = EditorGUILayout.BeginScrollView(scroll);
             if (agents.Count == 0) Setup.OnGUI();

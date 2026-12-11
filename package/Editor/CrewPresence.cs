@@ -102,7 +102,7 @@ namespace Crew
             var working = agents.Count(a => a.Busy);
             var text = agents.Count == 1 ? "1 agent" : agents.Count + " agents";
             if (working > 0) text += $", {working} editing";
-            var busy = CompileQueue.Label ?? Tools.PlayLabel;
+            var busy = EditorApplication.isPlaying ? (Live.Count == 0 ? "Playing" : $"Playing, {Live.Count} to keep") : CompileQueue.Label ?? Tools.PlayLabel;
             return busy == null ? text : text + "  |  " + busy;
         }
 
@@ -141,7 +141,7 @@ namespace Crew
                 zone.Add(bar);
                 barVersion = -1;
             }
-            var key = State.Agents.Aggregate(State.Version * 31 + 7, (h, a) => h * 2 + (a.Busy ? 1 : 0));
+            var key = State.Agents.Aggregate(State.Version * 31 + 7, (h, a) => h * 2 + (a.Busy ? 1 : 0)) * 31 + Live.Count * 2 + (EditorApplication.isPlaying ? 1 : 0);
             if (key == barVersion) return;
             barVersion = key;
             bar.Clear();

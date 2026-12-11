@@ -8,11 +8,13 @@ To work on it, point a project's `Packages/manifest.json` at your clone:
 
 ## Test
 
-Open a project in Unity that also has the `com.unity.pipeline` and `com.unity.inputsystem` packages, with the `unity` CLI on your path. The test uses them to imitate a person's edits. Then:
+Open a project in Unity that also has the `com.unity.pipeline` and `com.unity.inputsystem` packages, with the `unity` CLI on your path. The tests use them to imitate a person's edits. Then:
 
     node test/editor.test.mjs <project folder>
+    node test/live.test.mjs <project folder>
+    node test/levels.test.mjs <project folder>
 
-It uses throwaway objects and never saves the scene.
+They use throwaway objects and never save your scene. The last one makes two scenes of its own in `Assets/CrewLevels`, and leaves the Editor on an empty one.
 
 ## Release
 

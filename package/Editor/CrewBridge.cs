@@ -41,6 +41,7 @@ namespace Crew
 
         /// Ticks left in which scene-change events still belong to the last agent command.
         public static int Quiet;
+        static readonly object building = new object();
         public static IReadOnlyList<Job> Waiting => waiting;
 
         static Bridge()
@@ -62,6 +63,7 @@ namespace Crew
             token = SessionState.GetString("Crew.Token", "");
             if (token == "") SessionState.SetString("Crew.Token", token = Guid.NewGuid().ToString("N"));
             listener = new TcpListener(IPAddress.Loopback, 0);
+            Keep(listener.Server);
             listener.Start();
             File.WriteAllText("Library/Crew/bridge.json", JsonConvert.SerializeObject(new
             {
@@ -80,6 +82,20 @@ namespace Crew
             }) { IsBackground = true, Name = "Crew accept" }.Start();
         }
 
+        /// Programs Unity starts would otherwise get a copy of the socket, which keeps it open after a
+        /// reload with nobody answering.
+        static void Keep(Socket s)
+        {
+#if UNITY_EDITOR_WIN
+            SetHandleInformation(s.Handle, 1, 0);
+#endif
+        }
+
+#if UNITY_EDITOR_WIN
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern bool SetHandleInformation(IntPtr handle, int mask, int flags);
+#endif
+
         static void Stop()
         {
             closing = true;
@@ -97,6 +113,7 @@ namespace Crew
                 using (c)
                 using (var stream = c.GetStream())
                 {
+                    Keep(c.Client);
                     c.NoDelay = true;
                     var line = new StreamReader(stream, new UTF8Encoding(false)).ReadLine();
                     if (line == null) return;
@@ -122,6 +139,22 @@ namespace Crew
                 var error = Tools.Forbidden(code) ?? Compiler.Build(code, out job.dll, out job.pdb);
                 if (error != null) return new JObject { ["error"] = error };
             }
+            var reply = Send(job);
+            // A script written while the game runs is built here, so the game doesn't wait for it.
+            if (reply["build"] != null)
+                lock (building)
+                {
+                    // All of them together, so they can use each other.
+                    var path = (string)reply["build"];
+                    var error = Compiler.BuildScripts(Live.With(path), out var dll);
+                    if (error != null) return new JObject { ["wrote"] = reply["wrote"], ["error"] = "It doesn't compile, so the game hasn't changed.\n" + error };
+                    reply = Send(new Job { tool = "load", agent = job.agent, queued = State.Now, args = new JObject { ["agent"] = job.agent, ["dll"] = dll, ["path"] = path } });
+                }
+            return reply;
+        }
+
+        static JObject Send(Job job)
+        {
             if (closing) return new JObject { ["retry"] = true };
             inbox.Enqueue(job);
             wake?.Invoke();
@@ -134,11 +167,11 @@ namespace Crew
             CompileQueue.Tick();
             while (inbox.TryDequeue(out var j)) waiting.Add(j);
             // An Editor in the background otherwise stands still, in Play Mode too.
-            if (waiting.Count > 0 || Tools.AgentPlaying) wake?.Invoke();
+            if (waiting.Count > 0 || Tools.KeepRunning) wake?.Invoke();
             for (var i = 0; i < waiting.Count; i++)
             {
                 var job = waiting[i];
-                var edits = job.tool == "run" || job.tool == "play" || job.tool == "stop";
+                var edits = job.tool == "run" || job.tool == "load" || job.tool == "play" || job.tool == "stop";
                 // Let the events of the last edit arrive before the next one, so each gets the right name.
                 if (edits && Quiet > 0) continue;
                 var hold = edits ? Tools.HoldReason(job) : null;
