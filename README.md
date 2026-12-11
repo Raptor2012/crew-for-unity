@@ -6,9 +6,9 @@ Several agents can work in the same Editor at once. You see who is changing what
 
 **Works with any AI agent** that speaks [MCP](https://modelcontextprotocol.io). Claude Code, Codex, Antigravity and Unity AI connect in one click. Use one, or mix several in the same Editor.
 
-[![A car driving past a gas station at sunset, in the Game view of the Unity Editor](media/crew.jpg)](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.3.1/crew.mp4)
+https://github.com/user-attachments/assets/259229c3-406a-4f0e-85ae-914ff834d4c0
 
-*The sunset, trees, coins and gas station were all asked for while the car kept driving. [Watch the video](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.3.1/crew.mp4) (56 seconds).*
+*The sunset, trees, coins and gas station were all asked for while the car kept driving.*
 
 ## Install
 
