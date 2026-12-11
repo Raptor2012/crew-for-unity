@@ -6,7 +6,7 @@ Several AI agents working in one Unity Editor at the same time. You see who is c
 
 [![Three agents building a lighthouse island in one Unity Editor](media/crew.jpg)](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.2.2/crew.mp4)
 
-*Island, Lighthouse and Boat, partway through a build that took under two minutes. [Watch the video](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.2.2/crew.mp4) (88 seconds). The prompt was "Use crew to build a tiny lighthouse island. Three agents: Island, Lighthouse and Boat. Make the lamp turn."*
+*Island, Lighthouse and Boat, partway through a build that took under two minutes. [Watch the video](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.2.2/crew.mp4) (94 seconds). The prompt was "Use crew to build a tiny lighthouse island. Three agents: Island, Lighthouse and Boat. Make the lamp turn."*
 
 ## Install
 
