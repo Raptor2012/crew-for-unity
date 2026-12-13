@@ -31,7 +31,7 @@ const seen = new Set();
 
 // The tarball holds what it should.
 const list = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', './package'], { cwd: root, shell: true, stdio: ['ignore', 'pipe', 'ignore'] }))[0].files.map((f) => f.path);
-for (const f of ['Server~/crew.mjs', 'Server~/fast.mjs', 'Editor/CrewBridge.cs', 'Editor/CrewBridge.cs.meta', 'LICENSE.md', 'README.md', 'CHANGELOG.md']) assert(list.includes(f), f + ' is missing from the tarball');
+for (const f of ['Server~/crew.mjs', 'Editor/CrewBridge.cs', 'Editor/CrewBridge.cs.meta', 'LICENSE.md', 'README.md', 'CHANGELOG.md']) assert(list.includes(f), f + ' is missing from the tarball');
 
 // The server answers MCP, and explains itself when there is no Unity project.
 const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-'));
@@ -43,6 +43,16 @@ await new Promise((r) => setTimeout(r, 1500));
 p.stdin.end();
 const replies = Object.fromEntries(out.trim().split('\n').map((l) => JSON.parse(l)).map((m) => [m.id, m.result]));
 assert.equal(replies[1].serverInfo.version, pkg.version);
-assert.equal(replies[2].tools.length, 12);
+assert.equal(replies[2].tools.length, 14);
+for (const name of ['layout','run','build']) {
+  const schema = replies[2].tools.find(t => t.name === name).inputSchema;
+  assert(schema.properties.agent && schema.properties.name && schema.properties.role);
+  assert(!schema.required.includes('agent'));
+}
+assert.deepEqual(replies[2].tools.find(t => t.name === 'report').inputSchema.required, ['agent','phase','overview']);
+assert.deepEqual(replies[2].tools.find(t => t.name === 'layout').inputSchema.required, ['root','columns']);
+const guidance = replies[1].instructions + ' ' + replies[2].tools.find(t => t.name === 'build').description;
+assert.match(guidance, /inspect the game camera image/i);
+assert.doesNotMatch(guidance, /without checking again|stop when it comes back clean/i);
 assert(replies[3].isError && /No Unity project/.test(replies[3].content[0].text), 'helpful error');
 console.log(`Crew ${pkg.version} is fit to publish.`);

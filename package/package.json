@@ -2,7 +2,7 @@
   "name": "com.raptor2012.crew",
   "version": "0.3.1",
   "displayName": "Crew",
-  "description": "Build your Unity game while you play it. Type what you want, and AI agents change the game as it runs, several at once. What they change stays when you press Stop. Works with any AI agent that speaks MCP.",
+  "description": "Build while you play. Type what you want, and AI agents change the game as it runs, several at once. What they change stays when you press Stop. Works with any AI agent that speaks MCP.",
   "unity": "6000.0",
   "author": {
     "name": "Sanket Das",

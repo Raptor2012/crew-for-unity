@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const project = path.resolve(process.argv[2]);
 const server = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package', 'Server~', 'crew.mjs');
 let failures = 0;
-const check = (name, ok, detail) => { if (!ok) failures++; console.log((ok ? 'ok    ' : 'FAIL  ') + name + (ok ? '' : '\n      ' + JSON.stringify(detail).slice(0, 900))); };
+const check = (name, ok, detail) => { if (!ok) failures++; console.log((ok ? 'ok    ' : 'FAIL  ') + name + (ok ? '' : '\n      ' + JSON.stringify(detail ?? '').slice(0, 900))); };
 
 class Client {
   constructor() {
@@ -29,9 +29,43 @@ class Client {
 }
 
 const F = (n) => `GameObject.Find("Crew test/${n}")`;
+// An old saved fixture makes GameObject.Find resolve the wrong hierarchy.
+const preflight = JSON.parse(execFileSync('unity', ['command', 'script', 'eval',
+  'return !Application.isPlaying && Crew.State.AgentCount == 0 && Crew.State.Claims.Count == 0 && !System.IO.Directory.Exists("Assets/CrewTest") && !UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects().Any(g => new[]{"Crew test","Crew grid test","Crew ring test","Crew reload test"}.Contains(g.name));',
+  '--project-path', project, '--result-only'], { encoding: 'utf8' }));
+if (preflight.result !== true) throw new Error('Use a clean Edit Mode scene without agents, claims, Crew test fixtures or Assets/CrewTest.');
 const A = new Client(), B = new Client();
 await A.join('Alpha'); const jb = await B.join('Beta');
 check('the second agent sees the first', jb.agents.some((a) => a.name === 'Alpha'), jb);
+
+check('agent publishes a progress summary', (await A.tool('report', { phase: 'thinking', overview: 'Check the scene', response: 'Checking the active camera.' })).reported);
+const progress = (await B.tool('status')).agents.find(a => a.id === A.id);
+check('other agents see phase and overview', progress.phase === 'thinking' && progress.overview === 'Check the scene', progress);
+check('unknown progress phase rejected', (await A.tool('report', { phase: 'unknown', overview: 'Rejected' })).isError);
+check('blank overview rejected', (await A.tool('report', { phase: 'working', overview: ' ' })).isError);
+check('agent reports completion', (await A.tool('report', { phase: 'done', overview: 'Checked the scene' })).reported);
+
+// The fast path must protect its whole hierarchy just like a scripted edit.
+const designer = new Client();
+await designer.rpc('initialize', {});
+const grid = { name: 'Level Designer', role: 'builder', root: 'Crew grid test', columns: 3, rows: 2, prefix: 'Slot', step: [2,0,0], rowStep: [0,0,3] };
+for (const bad of [{ columns: undefined }, { columns: 0 }, { rows: 500 }, { step: [1] }, { radius: 2 }]) {
+  const err = await designer.tool('layout', { ...grid, ...bad });
+  check('invalid layout refused without joining', err.isError && !err.agent, err);
+}
+const placed = await designer.tool('layout', grid);
+designer.id = placed.agent;
+check('direct layout joins once and reports actual children', placed.agent && placed.result?.count === 6 && placed.result?.last === 'Slot05', placed);
+const roster = (await A.tool('status')).agents.filter(x => x.name === grid.name);
+check('direct edit keeps the requested role and no abandoned agents', roster.length === 1 && roster[0].role === 'builder', roster);
+const duplicate = await A.tool('layout', grid);
+check('existing layout is never overwritten', /already exists/.test(duplicate.error), duplicate);
+const attack = await B.run('Object.DestroyImmediate(GameObject.Find("Crew grid test/Slot05"));');
+check('another client cannot delete layout children', /Conflict/.test(attack.error), attack);
+const geometry = await designer.run('return GameObject.Find("Crew grid test/Slot05").transform.localPosition == new Vector3(4,0,3);');
+check('layout is row-major and survived conflict', geometry.result === true, geometry);
+if (placed.agent) await designer.run('Object.DestroyImmediate(GameObject.Find("Crew grid test"));');
+await designer.close();
 
 let r = await A.run(`
   var root = new GameObject("Crew test"); root.transform.position = new Vector3(0, 50, 0);
@@ -117,6 +151,8 @@ r = await A.tool('look', { target: 'Crew test/One' });
 check('look returns a picture', (r.image ?? '').length > 5000, { len: r.image?.length, error: r.error });
 
 // Files, compiling, domain reload.
+const deferred = await A.tool('layout', {root: 'Crew reload test', columns: 2});
+check('new layout gets an immediate claim', deferred.result?.count === 2, deferred);
 const script = 'Assets/CrewTest/CrewProbe.cs';
 r = await A.tool('edit_file', { path: script, content: 'public static class CrewProbe { public static int Value = 1; }\n' });
 check('writes a script', r.wrote === script, r);
@@ -134,6 +170,13 @@ r = await A.run('return CrewProbe.Value;');
 check('the new script works and ids survived the reload', r.result === 1, r);
 st = await A.tool('status');
 check('claims survived the reload', st.claims.some((c) => c.what === 'Crew test/One' && c.by === 'alpha'), st);
+if (deferred.result?.count === 2) {
+  const resolved = await A.run('var root = GameObject.Find("Crew reload test"); return Crew.State.Claims.Any(c => c.obj == root.GetInstanceID() && c.agent == "alpha" && !string.IsNullOrEmpty(c.gid));');
+  check('new layout has a global ID after reload', resolved.result === true, resolved);
+  const competing = await B.run('GameObject.Find("Crew reload test/Item00").transform.localPosition = Vector3.up;');
+  check('another client still cannot move its children', /Conflict/.test(competing.error), competing);
+  await A.run('Object.DestroyImmediate(GameObject.Find("Crew reload test"));');
+}
 await A.tool('edit_file', { path: script, old: 'Value = 1', new: 'Value = "bad"' });
 r = await A.tool('compile');
 check('script errors come back', r.compiled === false && /CS0029/.test(r.errors.join()), r);
@@ -146,10 +189,18 @@ r = await A.tool('play');
 check('enters Play Mode', r.playing, r);
 r = await B.run(`return EditorApplication.isPlaying;`);
 check('another agent works in the running game', r.result === true, r);
+const ring = await B.tool('layout', { root: 'Crew ring test', columns: 4, radius: 3, kind: 'point' });
+check('light ring created in play', ring.result?.count === 4, ring);
 r = await A.tool('stop');
 check('one agent cannot stop it under another', /is working in the running game/.test(r.error), r);
 execFileSync('unity', ['command', 'script', 'eval', 'UnityEditor.EditorApplication.isPlaying = false; return 1;', '--project-path', project], { stdio: 'pipe' });
 await new Promise((s) => setTimeout(s, 4000));
+
+if (ring.result?.count === 4) {
+  const kept = await B.run('var t = GameObject.Find("Crew ring test/Item01").transform; return t.GetComponent<Light>().type == LightType.Point && Vector3.Distance(t.localPosition, Vector3.forward*3) < .001f;');
+  check('light ring and transforms survived stop', kept.result === true, kept);
+  await B.run('Object.DestroyImmediate(GameObject.Find("Crew ring test"));');
+}
 
 // Everyone at once.
 const crowd = await Promise.all([...Array(4)].map(async (_, i) => { const c = new Client(); await c.join('Crowd ' + (i + 1)); await c.run(`var g = new GameObject("Crowd ${i}"); g.transform.SetParent(GameObject.Find("Crew test").transform);`); return c; }));
@@ -172,8 +223,11 @@ check('and comes back when it calls', r.result === 7, r);
 
 await Promise.all(crowd.map((c) => c.close()));
 await B.tool('leave');
-execFileSync('unity', ['command', 'script', 'eval', `Crew.State.ReleaseAll("you"); return 1;`, '--project-path', project], { stdio: 'pipe' });
-await A.run(`Object.DestroyImmediate(GameObject.Find("Crew test"));`);
+// Unity 6 can leave a non-public destruction guard (64) on URP light data after Play Mode. Clear it only on these test fixtures.
+const cleanup = JSON.parse(execFileSync('unity', ['command', 'script', 'eval',
+  'var s = UnityEngine.SceneManagement.SceneManager.GetActiveScene(); var names = new[]{"Crew test","Crew grid test","Crew ring test","Crew reload test"}; foreach(var g in s.GetRootGameObjects().Where(g => names.Contains(g.name))) { foreach(var c in g.GetComponentsInChildren<UnityEngine.Component>(true)) if(c && (int)c.hideFlags == 64 && c.GetType().Name == "UniversalAdditionalLightData") c.hideFlags = UnityEngine.HideFlags.None; UnityEngine.Object.DestroyImmediate(g); } return !s.GetRootGameObjects().Any(g => names.Contains(g.name));',
+  '--project-path', project, '--result-only'], { encoding: 'utf8' }));
+check('test objects were removed', cleanup.result === true, cleanup);
 st = await A.tool('status');
 check('closing a client takes it off the list', !st.agents.some((a) => /^(beta|crowd)/.test(a.id)), st);
 await A.close(); await B.close();

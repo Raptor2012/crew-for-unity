@@ -168,11 +168,15 @@ namespace Crew
             while (inbox.TryDequeue(out var j)) waiting.Add(j);
             // An Editor in the background otherwise stands still, in Play Mode too.
             if (waiting.Count > 0 || Tools.KeepRunning) wake?.Invoke();
+            // Independent edit-mode layouts register their own undo groups and
+            // attribute their new roots directly. Share a tick up to a small budget.
+            var batchStart = State.Now;
             for (var i = 0; i < waiting.Count; i++)
             {
                 var job = waiting[i];
-                var edits = job.tool == "run" || job.tool == "load" || job.tool == "play" || job.tool == "stop";
+                var edits = job.tool == "layout" || job.tool == "run" || job.tool == "load" || job.tool == "play" || job.tool == "stop";
                 // Let the events of the last edit arrive before the next one, so each gets the right name.
+                var layout = job.tool == "layout" && !EditorApplication.isPlayingOrWillChangePlaymode;
                 if (edits && Quiet > 0) continue;
                 var hold = edits ? Tools.HoldReason(job) : null;
                 if (hold != null && State.Now - job.queued < HoldSeconds) continue;
@@ -187,7 +191,13 @@ namespace Crew
                     if (a.notices.Count > 0 && job.tool != "ping") { reply["notices"] = new JArray(a.notices); a.notices.Clear(); }
                 }
                 job.done.TrySetResult(reply);
-                if (edits) { Quiet = 2; wake?.Invoke(); break; }
+                // A layout only creates unselected objects. No delayed event
+                // from it can be mistaken for an edit to the user's selection.
+                if (layout)
+                {
+                    if (State.Now - batchStart >= 0.008) break;
+                }
+                else if (edits) { Quiet = 2; wake?.Invoke(); break; }
             }
         }
     }

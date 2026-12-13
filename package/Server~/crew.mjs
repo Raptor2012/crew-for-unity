@@ -59,7 +59,7 @@ async function call(tool, args = {}) {
       const reply = await once(info, tool, args, file);
       if (!reply.retry) return reply;
     } catch (e) {
-      const safe = ['join', 'run', 'edit_file', 'play', 'stop', 'compile'].indexOf(tool) < 0;
+      const safe = ['join', 'run', 'layout', 'edit_file', 'play', 'stop', 'compile'].indexOf(tool) < 0;
       if (e.sent && !safe) return { error: 'The Editor reloaded during this call, so it may or may not have happened. Check before repeating it.' };
     }
     if (Date.now() > end) throw new Error('Unity stopped answering.');
@@ -67,8 +67,39 @@ async function call(tool, args = {}) {
   }
 }
 
+// Subagents share their app's connection. Unity lets them build on each other's work.
+const team = `app-${process.pid}`;
+
+// Self-contained edits can start in a single model turn. The normal join
+// still provides scene context when a caller needs to discover the project.
+async function dispatch(tool, args, session) {
+  if (!['run', 'build', 'layout'].includes(tool) || args.agent) return invoke(tool, args);
+  if (typeof args.name !== 'string' || !args.name.trim()) return { error: 'Pass an agent id or a display name to join automatically.' };
+  if (tool !== 'build') {
+    const reply = await invoke(tool, { ...args, team, once: !session });
+    if (reply.agent) session?.add(reply.agent);
+    return reply;
+  }
+  const joined = await call('join', { team, name: args.name, role: args.role, task: args.doing ?? args.root ?? 'Building' });
+  if (!joined.agent) return joined;
+  const agent = joined.agent;
+  session?.add(agent);
+  try {
+    const reply = await invoke(tool, { ...args, agent });
+    return session ? { agent, ...reply } : reply;
+  } catch (e) {
+    if (session) return { agent, error: e.message };
+    throw e;
+  } finally {
+    if (!session) await call('leave', { agent });
+  }
+}
+
 async function invoke(tool, args) {
-  const reply = await call(tool, args);
+  if (tool === 'layout') args = { doing: 'Place ' + args.root, ...args };
+  if (tool === 'build') return build(args);
+  const reply = await call(tool, tool === 'join' ? { team, ...args } : args);
+  if (tool === 'join' && reply.agent) Object.assign(reply, await scene());
   if (tool !== 'compile' || reply.error || reply.ticket === undefined) return reply;
   for (const end = Date.now() + 240000; Date.now() < end; await sleep(300)) {
     const st = await call('compile_status', { ticket: reply.ticket });
@@ -77,22 +108,97 @@ async function invoke(tool, args) {
   return { error: 'Still compiling after 4 minutes.' };
 }
 
+// Everything an agent would otherwise spend its first few turns finding out.
+async function scene() {
+  const s = await call('context');
+  if (s.error) return {};
+  let room = 14000;
+  const scripts = {};
+  for (const { path: p, used } of s.scripts ?? []) {
+    if (!used) continue;
+    let text; try { text = fs.readFileSync(path.join(project, p), 'utf8'); } catch { continue; }
+    if (text.length > room) continue;
+    room -= text.length;
+    scripts[p] = text;
+  }
+  return { sceneNow: s.text, scripts, tips: `${s.material} In run code, Object means UnityEngine.Object, and C# is version 9. Give objects names, and keep what you make under one root object.` };
+}
+
+// Several steps in one call, because what takes an agent long is the turns between calls.
+async function build({ agent, steps = [], play }) {
+  const did = [], notices = [];
+  const ask = async (tool, args) => { const r = await invoke(tool, { agent, ...args }); notices.push(...r.notices ?? []); return r; };
+  const stop = (what, r) => ({ error: `${what}: ${r.error ?? (r.errors ?? []).join('\n')}`, did, ...(did.length ? { next: 'What it did stays, and scripts it wrote can be used by name. Send only the rest.' } : {}), ...(notices.length ? { notices } : {}) });
+  if (typeof steps === 'string') try { steps = JSON.parse(steps); } catch { return { error: 'steps must be a list.' }; }
+  let wrote = false, playing = (await call('playing')).playing;
+  if (playing === undefined) playing = (await call('context')).playing; // older Editor package
+  if (play && !playing) {
+    const r = await ask('play');
+    if (r.error) return stop('The game didn\'t start', r);
+    playing = true;
+  }
+  const todo = steps.map((s, i) => ({ ...s, n: i + 1 }));
+  for (let s; (s = todo.shift());) {
+    const what = `Step ${s.n}, ${s.file ?? s.doing ?? 'code'}`;
+    if (s.file) {
+      const r = await ask('edit_file', { path: s.file, content: s.content });
+      // It may be using a script that comes after it, so let that one go first.
+      const next = todo.findIndex((x) => x.file && !x.late);
+      if (r.error && next >= 0 && /CS0103|CS0246/.test(r.error) && !s.late) { todo.splice(next + 1, 0, { ...s, late: true }); continue; }
+      if (r.error) return stop(what, r);
+      if (!r.live) wrote = true;
+      did.push(r.live || !playing ? `wrote ${s.file}` : `wrote ${s.file}. ${r.note}`);
+    } else if (s.run) {
+      if (wrote && !playing) {
+        wrote = false;
+        const r = await ask('compile');
+        if (r.error || r.compiled === false) return stop('The scripts don\'t compile', r);
+      }
+      const r = await ask('run', { code: s.run, doing: s.doing ?? 'working' });
+      if (r.error) return stop(what, r);
+      did.push((s.doing ?? 'ran') + (r.result !== undefined ? ': ' + JSON.stringify(r.result) : '') + (r.logs ? '\n' + r.logs.join('\n') : ''));
+    } else return stop(what, { error: 'a step needs file and content, or run' });
+  }
+  if (wrote && !playing) {
+    const r = await ask('compile');
+    if (r.error || r.compiled === false) return stop('The scripts don\'t compile', r);
+  }
+  if (playing) await sleep(500);   // long enough for a new script to fail at what it does
+  const seen = await ask('look', { through: 'game' });
+  return { did, playing, ...(notices.length ? { notices } : {}), ...(seen.png ? { png: seen.png } : {}) };
+}
+
 const str = (description) => ({ type: 'string', description });
 const agent = str('Your id, from join.');
 const vec = (description) => ({ type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description });
 const targets = { type: 'array', items: { type: 'string' }, description: 'Hierarchy paths ("Arena/Rock"), "id:<number>", or files ("Assets/...").' };
-const tool = (name, description, properties, required) => ({ name, description, inputSchema: { type: 'object', properties, required } });
+// Claude Code looks tools up before using them unless told otherwise, which takes it a turn.
+const tool = (name, description, properties, required) => ({ name, description, inputSchema: { type: 'object', properties, required }, _meta: { 'anthropic/alwaysLoad': true } });
 
+const role = { type: 'string', enum: ['builder', 'coder', 'lighting', 'painter', 'interface', 'effects', 'sound', 'lead'], description: 'Your job. It picks your portrait and colour in the Editor.' };
+const identity = { agent, name: str('For a new agent pass a job title such as Level Designer instead of agent.'), role };
 const tools = [
-  tool('do', 'The quickest way to change the game, for a small tweak or a whole scene: say what you want in plain words, and Crew reads the scene, splits the work between several writers and does it, usually in 10 to 40 seconds. Use it first for any request, with no need to join. Pass the user\'s own words, plus anything you know that they left out. Ask for separate things in separate calls at the same time. Then use the other tools for finer changes.',
-    { request: str('What to do, in plain words.') }, ['request']),
-  tool('join', 'Start here. You share one live Unity Editor with other agents and the user. Returns your agent id, who else is here and what they hold. Each subagent joins under its own name.',
-    { name: str('A short name people will see in the Editor, such as "Lighting".'), task: str('What you are here to do, in a few words.') }, ['name']),
+  tool('layout', 'Create a line, grid or ring under a new root in one call. Pass name to skip a separate join. Children use prefix plus a zero-based index padded to at least two digits, in row-major order. Returns the actual child count. Use look for visual review.',
+    { ...identity, root: str('Unique root name.'), prefix: str('Child name prefix, default Item.'),
+      kind: { type: 'string', enum: ['empty','point','cube','sphere','cylinder','capsule','plane','quad'], description: 'Empty transforms by default. Point creates point lights.' },
+      columns: { type: 'integer', minimum: 1, maximum: 1024, description: 'Items per row or ring. At most 1024 total.' },
+      rows: { type: 'integer', minimum: 1, maximum: 1024, description: 'Defaults to one.' },
+      origin: vec('Root world position, default zero.'), step: vec('Column offset, default [1,0,0].'),
+      rowStep: vec('Row offset, default [0,0,1].'), rotation: vec('Child local Euler angles.'), scale: vec('Child local scale.'),
+      radius: { type: 'number', minimum: 0, description: 'Positive for an XZ ring starting at +X toward +Z. Overrides step.' } }, ['root','columns']),
+  tool('join', 'Use for discovery. You share one live Unity Editor with other agents and the user. Returns your agent id, who else is here, and the whole scene with the scripts in it, so you can build straight away without looking around first. Each subagent joins under its own name.',
+    { name: str('A short job title people see in the Editor, such as Lighting Artist.'), task: str('What you are here to do, in a few words.'), role }, ['name']),
+  tool('build', 'The quickest way to make a change: send all of it in one call, scripts and scene edits together. The steps happen in order and stop at the first that fails. Comes back with any errors, including ones the game throws just after, and a picture from the game camera, which you must inspect for visual tasks. Compare the result with the brief and the surrounding art. Check silhouette, scale, contact, lighting, materials, occlusion and framing. Use look for a close view or a later frame of motion. Fix visible defects in place and inspect the result again. Report remaining limitations.',
+    { ...identity, play: { type: 'boolean', description: 'Start the game first, if it is not running. True whenever there are new scripts, unless the user wants it stopped: in a running game they work at once and need no compile, and what you change stays when it stops.' },
+      steps: { type: 'array', minItems: 1, description: 'Each is either a file (file and content) or code to run (run and doing). Write a script before the code that uses it.',
+        items: { type: 'object', properties: { file: str('A script or text file to write, such as Assets/Scripts/Door.cs.'), content: str('The whole file.'), run: str('C# statements, as for the run tool.'), doing: str('What the code does, in 2 to 6 words.') } } } }, ['steps']),
+  tool('report', 'Publish a user-facing progress update on your Crew card. Describe the goal, progress or outcome, never private reasoning. Use thinking while planning, working during implementation, done after verification.',
+    { agent, phase: { type: 'string', enum: ['thinking','working','done'] }, overview: { type: 'string', minLength: 1, maxLength: 120 }, response: { type: 'string', maxLength: 2000, description: 'Optional public response with details, findings or verification.' } }, ['agent','phase','overview']),
   tool('status', 'Who is here, what each agent holds, and whether the Editor is compiling or in Play Mode.', {}, []),
   tool('claim', 'Reserve existing scene objects (with their children) or files before longer work. Anything you change is also held for you until 90 seconds after your last edit to it. Others can still add things under objects you only hold that way, but not under ones you claimed.', { agent, targets }, ['agent', 'targets']),
   tool('release', 'Give back what you hold. Leave out targets to give back everything.', { agent, targets }, ['agent']),
   tool('run', 'Run C# in the Editor: anything the Editor API can do. The code is a method body; use return to get a value back. Changing an object someone else holds undoes the whole run. Find objects by name or EditorUtility.InstanceIDToObject, never by Selection. Keep runs short. Do not save scenes unless asked to. It works while the game is running too: what you change stays when the game stops, and what the game does by itself does not.',
-    { agent, code: str('C# statements. UnityEngine, UnityEditor, System and Linq are imported.'), doing: str('What this does in 2 to 6 words, shown to the user, such as "moving the sofa".') }, ['agent', 'code', 'doing']),
+    { ...identity, code: str('C# statements. UnityEngine, UnityEditor, System and Linq are imported.'), doing: str('What this does in 2 to 6 words, shown to the user, such as "moving the sofa".') }, ['code', 'doing']),
   tool('edit_file', 'Create or edit a script or text asset. Pass content for the whole file, or old and new to replace one passage. Nothing compiles until you call compile. While the game is running, a new script is live at once and run can add it; a change to one the game already had waits until it stops.',
     { agent, path: str('Such as Assets/Scripts/Door.cs'), content: str('The whole file.'), old: str('Text to replace. Must occur once.'), new: str('Its replacement.') }, ['agent', 'path']),
   tool('compile', 'Import changed files and compile. Waits for other agents who are mid-edit, then compiles once for everyone and returns the errors.', { agent }, ['agent']),
@@ -107,32 +213,6 @@ if (argv[0] === 'help' || argv[0] === '--help') {
   process.exit(0);
 }
 
-// The box in Unity's Crew window, which watches this file to see how it's going.
-if (argv[0] === 'ask') {
-  const request = fs.readFileSync(0, 'utf8').trim();
-  const file = path.join(project, 'Library', 'Crew', 'asks', path.basename(argv[1]) + '.json');
-  const job = { id: argv[1], request, status: 'starting', said: null, pid: process.pid, ended: 0, failed: false };
-  const save = (change) => { Object.assign(job, change); try { fs.writeFileSync(file + '.new', JSON.stringify(job)); fs.renameSync(file + '.new', file); } catch { } };
-  try {
-    const { fast } = await import('./fast.mjs');
-    const done = await fast({ project, call: invoke, request, tell: (l) => save({ status: l.replace(/^[\d.]+s /, '').split('\n')[0].slice(0, 160) }) });
-    save({ said: `${done.said} ${done.seconds} s.`, failed: done.problems.length > 0, ended: Date.now() / 1000 });
-  } catch (e) { save({ said: e.message, failed: true, ended: Date.now() / 1000 }); }
-  process.exit(job.failed ? 1 : 0);
-}
-
-if (argv[0] === 'do') {
-  try {
-    const { fast } = await import('./fast.mjs');
-    // Unity lets go of these when it reloads, and the work should carry on.
-    for (const out of [process.stdout, process.stderr]) out.on('error', () => {});
-    const request = argv[1] === '-' ? fs.readFileSync(0, 'utf8') : argv.slice(1).join(' ');
-    const done = await fast({ project, call: invoke, request, tell: (l) => console.error(l) });
-    console.log(JSON.stringify(done, null, 2));
-    process.exit(done.problems.length ? 1 : 0);
-  } catch (e) { console.error(e.message); process.exit(1); }
-}
-
 if (argv.length > 0) {
   const [name, ...rest] = argv;
   const args = {};
@@ -143,10 +223,13 @@ if (argv.length > 0) {
     else if (/^[[{]/.test(v)) {
       try { v = JSON.parse(v); } catch { console.error(`${kv.slice(0, i)} isn't valid JSON: ${v}\nWrite lists like [0,1.5,-2] and ["Arena/Rock"].`); process.exit(1); }
     }
-    args[kv.slice(0, i)] = v;
+    const key = kv.slice(0, i);
+    if (name === 'layout' && ['columns', 'rows', 'radius'].includes(key)) v = Number(v);
+    if (name === 'build' && key === 'play' && /^(true|false)$/.test(v)) v = v === 'true';
+    args[key] = v;
   }
   try {
-    const reply = await invoke(name, args);
+    const reply = await dispatch(name, args);
     if (reply.png) {
       const out = path.join(os.tmpdir(), `crew-${Date.now()}.png`);
       fs.writeFileSync(out, Buffer.from(reply.png, 'base64'));
@@ -163,19 +246,14 @@ const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }
 async function handle(m) {
   if (m.method === 'initialize') {
     return { protocolVersion: m.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'crew', version: VERSION },
-      instructions: 'You share one live Unity Editor with other agents and the user. The do tool is the quickest way to get most things done. For the others, call join first and pass the id it returns. Change the Editor only through these tools, so the others can see what you are doing and your edits don\'t collide.' };
+      instructions: 'You share one live Unity Editor with other agents and the user. Identify each agent by job title and choose a matching role. For self-contained work call layout, run or build directly with name. Reuse the returned agent id for follow-ups. For discovery call join first. For multi-agent tasks have every subagent join before editing. Use report for milestone summaries and final user-facing responses. For visual work, inspect the game camera image before finishing. Match the surrounding art, refine rough geometry and materials, and verify moving elements at multiple moments. If the image is unavailable, say what you could not check. Change the Editor only through these tools, so the others can see what you are doing and your edits don\'t collide.' };
   }
   if (m.method === 'ping') return {};
   if (m.method === 'tools/list') return { tools };
   if (m.method !== 'tools/call') throw Object.assign(new Error('Unknown method ' + m.method), { code: -32601 });
   const { name, arguments: args = {} } = m.params;
   try {
-    if (name === 'do') {
-      const { fast } = await import('./fast.mjs');
-      const { png, ...done } = await fast({ project, call: invoke, request: String(args.request ?? ''), picture: true });
-      return { content: [...(png ? [{ type: 'image', data: png, mimeType: 'image/png' }] : []), { type: 'text', text: JSON.stringify(done, null, 1) }], isError: done.problems.length > 0 };
-    }
-    const reply = await invoke(name, args);
+    const reply = await dispatch(name, args, mine);
     if (name === 'join' && reply.agent) mine.add(reply.agent);
     if (name === 'leave') mine.delete(args.agent);
     const { png, ...rest } = reply;

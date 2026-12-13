@@ -31,8 +31,8 @@ namespace Crew
             // Your own things are yours to delete, wherever they sit.
             var mine = State.MadeBy(go.GetInstanceID(), State.Current) || Tools.Before != null && !Tools.Before.Has(go.GetInstanceID());
             var c = mine ? State.ClaimOn(go.GetInstanceID()) : State.Covering(go);
-            if (c == null || State.Together(c.agent, State.Current)) c = State.ForeignBelow(go.GetInstanceID(), State.Current);
-            if (c != null && !State.Together(c.agent, State.Current)) throw new ConflictException($"can't delete {State.PathOf(go)}, because {State.Describe(c)}");
+            if (c == null || State.Together(c, State.Current)) c = State.ForeignBelow(go.GetInstanceID(), State.Current);
+            if (c != null && !State.Together(c, State.Current)) throw new ConflictException($"can't delete {State.PathOf(go)}, because {State.Describe(c)}");
             Undo.DestroyObjectImmediate(o);
         }
     }
@@ -79,12 +79,12 @@ namespace Crew
             if (EditorApplication.isPlaying != EditorApplication.isPlayingOrWillChangePlaymode || Live.Settling) return "The game is starting or stopping.";
             if (job.tool == "play" && !EditorApplication.isPlaying)
             {
-                var busy = State.Agents.FirstOrDefault(a => !a.Human && !State.Together(a.id, job.agent) && a.Busy);
+                var busy = State.Agents.FirstOrDefault(a => !a.Human && a.id != job.agent && a.Busy);
                 if (busy != null) return $"{busy.name} is still editing.";
             }
             if (job.tool == "run" && Regex.IsMatch((string)job.args["code"] ?? "", @"\b(OpenScene|NewScene|CloseScene)\s*\("))
             {
-                var c = State.Claims.FirstOrDefault(x => x.path == null && !State.Together(x.agent, job.agent));
+                var c = State.Claims.FirstOrDefault(x => x.path == null && !State.Together(x, job.agent));
                 if (c != null) return $"Can't change scenes, because {State.Describe(c)}.";
             }
             return null;
@@ -94,23 +94,54 @@ namespace Crew
         {
             if (job.tool == "join")
             {
-                var a = State.Join((string)job.args["name"], (string)job.args["task"], (string)job.args["team"]);
+                var a = State.Join((string)job.args["name"], (string)job.args["task"], (string)job.args["team"], (string)job.args["role"]);
                 var r = Status();
                 r["agent"] = a.id;
                 return r;
             }
             if (job.tool == "status") return Status();
+            if (job.tool == "playing") return new JObject { ["playing"] = EditorApplication.isPlaying };
             if (job.tool == "context") return Context.Read();
             if (job.tool == "compile_status") return CompileQueue.Status((int)job.args["ticket"]);
+
+            if ((job.tool == "layout" || job.tool == "run") && job.agent == null && job.args["name"] != null)
+            {
+                var keep = false;
+                var joined = State.Join((string)job.args["name"], (string)job.args["doing"], (string)job.args["team"], (string)job.args["role"]);
+                job.agent = joined.id;
+                try
+                {
+                    var result = Do(job);
+                    keep = (bool?)job.args["once"] != true;
+                    if (keep) result["agent"] = joined.id;
+                    return result;
+                }
+                finally { if (!keep) State.Leave(joined.id); }
+            }
 
             var agent = State.Find(job.agent) ?? State.Return(job.agent);
             if (agent == null || agent.Human) return Err("Unknown agent id. Call join first, and pass the id it returns as agent.");
             switch (job.tool)
             {
+                case "report":
+                    var phase = (string)job.args["phase"];
+                    var overview = ((string)job.args["overview"])?.Trim();
+                    var response = ((string)job.args["response"])?.Trim();
+                    if (phase != "thinking" && phase != "working" && phase != "done") return Err("Use thinking, working or done.");
+                    if (string.IsNullOrEmpty(overview) || overview.Length > 120 || response?.Length > 2000)
+                        return Err("Supply a short overview (1-120 characters) and an optional response up to 2000 characters.");
+                    agent.phase = phase;
+                    agent.overview = overview;
+                    agent.updated = State.Now;
+                    agent.responses.Insert(0, string.IsNullOrEmpty(response) ? overview : overview + "\n" + response);
+                    if (agent.responses.Count > 12) agent.responses.RemoveAt(12);
+                    State.Changed();
+                    return new JObject { ["reported"] = true };
                 case "ping": return new JObject();
                 case "leave": State.Leave(agent.id); return new JObject { ["left"] = true };
                 case "claim": return Claim(agent, job.args);
                 case "release": return Release(agent, job.args);
+                case "layout": return EditorApplication.isPlaying ? Run(agent, job) : Layout.Edit(agent, job);
                 case "run": return Run(agent, job);
                 case "edit_file": return EditFile(agent, job.args);
                 case "look": return Look(job.args);
@@ -130,7 +161,7 @@ namespace Crew
                     return new JObject { ["playing"] = true };
                 case "stop":
                     if (EditorApplication.isPlaying && PlayOwner == State.You) return Err("The user is playing, so only they can stop it. You can keep working while it runs.");
-                    var other = State.Agents.FirstOrDefault(a => !a.Human && !State.Together(a.id, agent.id) && State.Now - a.acted < 30);
+                    var other = State.Agents.FirstOrDefault(a => !a.Human && a.id != agent.id && State.Now - a.acted < 30);
                     if (EditorApplication.isPlaying && other != null) return Err($"{other.name} is working in the running game, so it wasn't stopped. You can keep working while it runs.");
                     if (EditorApplication.isPlaying) { State.Log(agent.id, "stopped Play Mode"); EditorApplication.ExitPlaymode(); }
                     return new JObject { ["playing"] = false };
@@ -146,7 +177,7 @@ namespace Crew
             ["scene"] = SceneManager.GetActiveScene().path,
             ["playMode"] = PlayLabel,
             ["compile"] = CompileQueue.Label,
-            ["agents"] = new JArray(State.Agents.Select(a => new JObject { ["id"] = a.id, ["name"] = a.name, ["task"] = a.task, ["last"] = a.status, ["secondsAgo"] = (int)(State.Now - a.acted) })),
+            ["agents"] = new JArray(State.Agents.Select(a => new JObject { ["id"] = a.id, ["name"] = a.name, ["role"] = a.Role, ["task"] = a.task, ["last"] = a.status, ["overview"] = a.overview, ["phase"] = a.Thinking ? "thinking" : a.Done ? "done" : a.Working ? "working" : "idle", ["secondsAgo"] = (int)(State.Now - a.acted) })),
             ["claims"] = new JArray(State.Claims.Select(c => new JObject { ["what"] = State.Label(c), ["id"] = c.path == null ? new JValue(c.obj) : JValue.CreateNull(), ["by"] = c.agent, ["frees"] = c.pinned ? "when released" : $"in {State.FreesIn(c)} s" })),
         };
 
@@ -224,8 +255,20 @@ namespace Crew
 
         static JObject Run(Agent agent, Job job)
         {
-            var type = Assembly.Load(job.dll, job.pdb).GetTypes().First(t => t.Name.StartsWith("CrewRun"));
-            var entry = type.GetMethod("Go");
+            Func<object> execute;
+            string source;
+            if (job.tool == "layout")
+            {
+                source = nameof(Layout);
+                execute = () => Layout.Summary(Layout.Create(job.args));
+            }
+            else
+            {
+                var type = Assembly.Load(job.dll, job.pdb).GetTypes().First(t => t.Name.StartsWith("CrewRun"));
+                source = type.Name;
+                var entry = type.GetMethod("Go");
+                execute = () => entry.Invoke(null, null);
+            }
             var label = (string)job.args["doing"] ?? "ran code";
             var logs = new List<string>();
             void OnLog(string m, string st, LogType t) { if (logs.Count < 40) logs.Add(t + ": " + m); }
@@ -240,25 +283,26 @@ namespace Crew
 
             State.Current = agent.id;
             Live.Busy = true;
-            try { return Run(agent, job, entry, type, label, logs, OnLog, playing, before, checkMs, group, clock); }
+            try { return Run(agent, execute, source, label, logs, OnLog, playing, before, checkMs, group, clock); }
             finally { Live.Busy = false; Before = null; }
         }
 
-        static JObject Run(Agent agent, Job job, MethodInfo entry, Type type, string label, List<string> logs, Application.LogCallback OnLog, bool playing, Shadow before, double checkMs, int group, Stopwatch clock)
+        static JObject Run(Agent agent, Func<object> execute, string source, string label, List<string> logs, Application.LogCallback OnLog, bool playing, Shadow before, double checkMs, int group, Stopwatch clock)
         {
             object value = null;
             Exception failed = null;
             Application.logMessageReceived += OnLog;
             clock.Restart();
-            try { value = entry.Invoke(null, null); }
-            catch (TargetInvocationException e) { failed = e.InnerException; }
+            try { value = execute(); }
+            catch (TargetInvocationException e) { failed = e.InnerException ?? e; }
+            catch (Exception e) { failed = e; }
             finally { Application.logMessageReceived -= OnLog; State.Current = null; }
             var runMs = clock.Elapsed.TotalMilliseconds;
 
             var reply = new JObject();
             if (logs.Count > 0) reply["logs"] = new JArray(logs);
-            if (failed != null) reply["error"] = failed.GetType().Name + ": " + failed.Message + At(failed, type.Name);
-            else if (value != null) reply["result"] = Show(value, 0);
+            if (failed != null) reply["error"] = failed.GetType().Name + ": " + failed.Message + At(failed, source);
+            else if (value != null) reply["result"] = source == nameof(Layout) ? (JObject)value : Show(value, 0);
             clock.Restart();
             Undo.FlushUndoRecordObjects();
             var after = Shadow.Take();
@@ -312,7 +356,7 @@ namespace Crew
             {
                 var g = EditorUtility.InstanceIDToObject(id) as GameObject;
                 if (g == null) continue;
-                State.TryClaim(agent.id, g, false, label);
+                State.TryClaim(agent.id, g, false, label, created: !before.Has(id));
             }
             foreach (var f in changes.Select(c => c.file).Where(f => f != null).Distinct()) State.TryClaim(agent.id, f, false, label);
             agent.edits += changes.Count;
@@ -324,7 +368,7 @@ namespace Crew
             return reply;
         }
 
-        static Claim Foreign(Claim x, string agent) => x != null && !State.Together(x.agent, agent) ? x : null;
+        static Claim Foreign(Claim x, string agent) => x != null && !State.Together(x, agent) ? x : null;
 
         /// The claim of someone else's that this change runs into, or null.
         static Claim Owner(Change c, string agent)
@@ -336,7 +380,7 @@ namespace Crew
             if (c.kind == "deleted")
                 return Foreign(State.ClaimOn(c.go))
                     ?? (mine ? null : Foreign(State.Covering(oldParent)))
-                    ?? State.Claims.FirstOrDefault(x => x.path == null && !State.Together(x.agent, agent) && EditorUtility.InstanceIDToObject(x.obj) == null);
+                    ?? State.Claims.FirstOrDefault(x => x.path == null && !State.Together(x, agent) && EditorUtility.InstanceIDToObject(x.obj) == null);
             if (go == null) return null;
             // Adding under something is fine unless it was claimed on purpose.
             if (c.kind == "created") return State.LockedAbove(go, agent);

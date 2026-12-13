@@ -11,15 +11,13 @@ namespace Crew
     [InitializeOnLoad]
     public static class Presence
     {
-        const double ShowInScene = 8;
-
         static int barVersion = -1;
 #if !UNITY_6000_3_OR_NEWER
         static VisualElement bar;
 #endif
-        static double nextTick;
+        static double nextTick, nextFrame, nextMove;
         static Texture2D disc;
-        static GUIStyle letter, tag, small;
+        static GUIStyle letter, small;
 
         static Presence()
         {
@@ -31,21 +29,40 @@ namespace Crew
             Editor.finishedDefaultHeaderGUI += OnHeader;
         }
 
+        // A join, several claims and a leave can all happen on the same tick.
+        static bool repaintPending;
         public static void Repaint()
         {
             barVersion = -1;
-            UnityEditorInternal.InternalEditorUtility.RepaintAllViews();
+            repaintPending = true;
         }
 
         static void Tick()
         {
+            if (repaintPending)
+            {
+                repaintPending = false;
+                UnityEditorInternal.InternalEditorUtility.RepaintAllViews();
+            }
+            if (State.Claims.Count > 0 && Outline.Moving && EditorApplication.timeSinceStartup > nextFrame)
+            {
+                nextFrame = EditorApplication.timeSinceStartup + 1 / 60.0;
+                SceneView.RepaintAll();
+            }
+            // The characters move, but only while something shows them.
+            if (Characters.Moving && EditorApplication.timeSinceStartup > nextMove)
+            {
+                nextMove = EditorApplication.timeSinceStartup + 1 / 30.0;
+                CrewWindow.RepaintOpen();
+                if (State.Claims.Count > 0 && Outline.Any) SceneView.RepaintAll();
+            }
             if (EditorApplication.timeSinceStartup < nextTick) return;
             nextTick = EditorApplication.timeSinceStartup + 0.25;
             DrawToolbar();
             if (State.AgentCount == 0) return;
             CrewWindow.RepaintOpen();
-            // Labels and rings fade on their own, so keep drawing while anything is recent.
-            if (State.Claims.Any(c => State.Now - c.touched < ShowInScene + 1)) SceneView.RepaintAll();
+            // Outlines and tags fade on their own, so keep drawing while anything is recent.
+            if (State.Claims.Any(c => State.Now - c.touched < Outline.Lasts + 1)) SceneView.RepaintAll();
         }
 
         // ---- shared drawing
@@ -72,20 +89,34 @@ namespace Crew
         {
             if (letter != null) return;
             letter = new GUIStyle(EditorStyles.boldLabel) { alignment = TextAnchor.MiddleCenter, fontSize = 8, padding = new RectOffset(), normal = { textColor = Dark }, hover = { textColor = Dark } };
-            tag = new GUIStyle(EditorStyles.boldLabel) { fontSize = 11, padding = new RectOffset(6, 6, 2, 2), normal = { textColor = Dark }, hover = { textColor = Dark } };
             small = new GUIStyle(EditorStyles.miniLabel) { richText = true };
         }
 
         static readonly Color Dark = new Color(0.08f, 0.08f, 0.08f);
 
-        public static void Badge(Rect r, Agent a)
+        /// The face for a kind of work, or null if it can't be drawn here.
+        public static Texture2D FaceOf(Agent a) => a.Human ? null : Characters.Face(a.Role);
+
+        public static void Badge(Rect r, Agent a, float alpha = 1)
         {
             Styles();
             var old = GUI.color;
-            GUI.color = a.Tint;
-            GUI.DrawTexture(r, Disc);
+            var face = FaceOf(a);
+            var tint = a.Tint;
+            if (face != null)
+            {
+                GUI.color = new Color(old.r, old.g, old.b, old.a * alpha);
+                GUI.DrawTexture(r, face, ScaleMode.ScaleToFit);
+            }
+            else
+            {
+                tint.a = old.a * alpha;
+                GUI.color = tint;
+                GUI.DrawTexture(r, Disc);
+                GUI.color = new Color(old.r, old.g, old.b, old.a * alpha);
+                GUI.Label(r, a.Letter, letter);
+            }
             GUI.color = old;
-            GUI.Label(r, a.Letter, letter);
         }
 
         public static string Ago(double t)
@@ -99,7 +130,7 @@ namespace Crew
         static string Summary()
         {
             var agents = State.Agents.Where(a => !a.Human).ToList();
-            var working = agents.Count(a => a.Busy);
+            var working = agents.Count(a => a.Working);
             var text = agents.Count == 1 ? "1 agent" : agents.Count + " agents";
             if (working > 0) text += $", {working} editing";
             var busy = EditorApplication.isPlaying ? (Live.Count == 0 ? "Playing" : $"Playing, {Live.Count} to keep") : CompileQueue.Label ?? Tools.PlayLabel;
@@ -108,16 +139,18 @@ namespace Crew
 
 #if UNITY_6000_3_OR_NEWER
         const string Element = "Crew/Agents";
-        static string shown;
+        static string shown, shownRole;
 
         [UnityEditor.Toolbars.MainToolbarElement(Element, defaultDockPosition = UnityEditor.Toolbars.MainToolbarDockPosition.Left)]
         static UnityEditor.Toolbars.MainToolbarElement MakeElement() =>
-            new UnityEditor.Toolbars.MainToolbarButton(new UnityEditor.Toolbars.MainToolbarContent(shown ?? "Crew", "Crew: who is working in this Editor"), CrewWindow.Open) { displayed = State.AgentCount > 0 };
+            new UnityEditor.Toolbars.MainToolbarButton(new UnityEditor.Toolbars.MainToolbarContent(shown ?? "Crew", shownRole == null ? null : Characters.Face(shownRole), "Crew: who is working in this Editor"), CrewWindow.Open) { displayed = State.AgentCount > 0 };
 
         static void DrawToolbar()
         {
             var text = State.AgentCount == 0 ? null : Summary();
-            if (text == shown) return;
+            var role = State.Agents.FirstOrDefault(a => !a.Human && a.Working)?.Role ?? State.Agents.FirstOrDefault(a => !a.Human)?.Role;
+            if (text == shown && role == shownRole) return;
+            shownRole = role;
             shown = text;
             UnityEditor.Toolbars.MainToolbar.Refresh(Element);
         }
@@ -141,7 +174,7 @@ namespace Crew
                 zone.Add(bar);
                 barVersion = -1;
             }
-            var key = State.Agents.Aggregate(State.Version * 31 + 7, (h, a) => h * 2 + (a.Busy ? 1 : 0)) * 31 + Live.Count * 2 + (EditorApplication.isPlaying ? 1 : 0);
+            var key = State.Agents.Aggregate(State.Version * 31 + 7, (h, a) => h * 2 + (a.Working ? 1 : 0)) * 31 + Live.Count * 2 + (EditorApplication.isPlaying ? 1 : 0);
             if (key == barVersion) return;
             barVersion = key;
             bar.Clear();
@@ -150,17 +183,37 @@ namespace Crew
             {
                 var face = new Label(a.Letter) { tooltip = a.name + (a.status == "" ? "" : ": " + a.status) };
                 var st = face.style;
-                st.width = st.height = 20;
-                st.marginLeft = st.marginRight = 2;
+                st.width = st.height = 24;
+                st.marginLeft = st.marginRight = 1;
                 st.paddingLeft = st.paddingRight = st.paddingTop = st.paddingBottom = 0;
                 st.borderTopLeftRadius = st.borderTopRightRadius = st.borderBottomLeftRadius = st.borderBottomRightRadius = 10;
                 st.unityTextAlign = TextAnchor.MiddleCenter;
                 st.unityFontStyleAndWeight = FontStyle.Bold;
                 st.fontSize = 9;
                 st.color = Dark;
-                st.backgroundColor = a.Busy ? a.Tint : Color.Lerp(a.Tint, Dark, 0.45f);
-                st.borderTopWidth = st.borderBottomWidth = st.borderLeftWidth = st.borderRightWidth = a.Busy ? 2 : 0;
+                st.backgroundColor = a.Working ? a.Tint : Color.Lerp(a.Tint, Dark, 0.45f);
+                st.borderTopWidth = st.borderBottomWidth = st.borderLeftWidth = st.borderRightWidth = a.Working ? 2 : 0;
                 st.borderTopColor = st.borderBottomColor = st.borderLeftColor = st.borderRightColor = Color.white;
+                if (FaceOf(a) is Texture2D picture)
+                {
+                    face.text = "";
+                    st.backgroundImage = picture;
+                    if (a.Working)
+                    {
+                        var dot = new VisualElement();
+                        dot.style.position = Position.Absolute;
+                        dot.style.bottom = dot.style.right = 0;
+                        dot.style.width = dot.style.height = 7;
+                        dot.style.backgroundColor = a.Tint;
+                        dot.style.borderBottomLeftRadius = dot.style.borderBottomRightRadius =
+                            dot.style.borderTopLeftRadius = dot.style.borderTopRightRadius = 4;
+                        face.Add(dot);
+                    }
+                    st.backgroundColor = Color.clear;
+                    st.borderTopWidth = st.borderBottomWidth = st.borderLeftWidth = st.borderRightWidth = 0;
+                    st.borderTopLeftRadius = st.borderTopRightRadius = st.borderBottomLeftRadius = st.borderBottomRightRadius = 0;
+                    st.unityBackgroundImageTintColor = a.Working ? Color.white : new Color(1, 1, 1, 0.85f);
+                }
                 bar.Add(face);
             }
             if (agents.Count == 0) return;
@@ -196,55 +249,20 @@ namespace Crew
             if (c != null) Row(r, c);
         }
 
-        // ---- Scene view
+        // ---- Scene view. CrewOutline draws it in URP; elsewhere Unity's own outline does.
 
         static void OnScene(SceneView view)
         {
             if (Event.current.type != EventType.Repaint || State.Claims.Count == 0) return;
-            Styles();
-            var labels = new List<(Vector3 at, Agent who, string text)>();
-            foreach (var mine in State.Claims.Where(c => c.path == null).GroupBy(c => c.agent))
+            var handled = Outline.Handled();
+            foreach (var i in Outline.Items)
             {
-                var a = State.Find(mine.Key);
-                if (a == null) continue;
-                var latest = mine.OrderByDescending(c => c.touched).First();
-                Bounds? tagged = null;
-                foreach (var c in mine.OrderByDescending(c => c.touched).Take(40))
-                {
-                    var age = State.Now - c.touched;
-                    // Your own locks stay out of the way once you've moved on.
-                    if (age > ShowInScene && (!c.pinned || a.Human)) continue;
-                    var go = EditorUtility.InstanceIDToObject(c.obj) as GameObject;
-                    if (go == null) continue;
-                    var b = Tools.BoundsOf(go);
-                    var renderers = go.GetComponentsInChildren<Renderer>();
-                    if (renderers.Length > 0) Handles.DrawOutline(renderers, a.Tint, 0.15f * (float)System.Math.Max(0, 1 - age / 3));
-                    else
-                    {
-                        Handles.color = a.Tint;
-                        Handles.DrawWireCube(b.center, b.size);
-                    }
-                    if (latest.touched - c.touched > 1) continue;
-                    if (tagged is Bounds all) { all.Encapsulate(b); tagged = all; } else tagged = b;
-                }
-                // One tag per agent, over what it touched last.
-                if (tagged is Bounds at) labels.Add((new Vector3(at.center.x, at.max.y, at.center.z), a, State.Now - latest.touched < ShowInScene ? latest.doing : null));
+                if (i.go == null || i.renderers.Length > 0 && handled || i.Strength <= 0) continue;
+                var tint = i.agent.Tint;
+                tint.a = i.Strength;
+                // Things with no mesh get their tag, or the frame round the view, from CrewTags.
+                if (i.renderers.Length > 0) Handles.DrawOutline(i.renderers, tint, 0.1f * tint.a);
             }
-            Handles.BeginGUI();
-            var placed = new List<Rect>();
-            foreach (var (at, who, text) in labels)
-            {
-                if (view.camera.WorldToViewportPoint(at).z <= 0) continue;
-                var p = HandleUtility.WorldToGUIPoint(at);
-                var content = new GUIContent(string.IsNullOrEmpty(text) ? who.name : who.name + ": " + (text.Length > 48 ? text.Substring(0, 47) + "…" : text));
-                var size = tag.CalcSize(content);
-                var r = new Rect(p.x - size.x / 2, p.y - size.y - 8, size.x, size.y);
-                for (var i = 0; i < 12 && placed.Any(q => q.Overlaps(r)); i++) r.y -= size.y + 2;
-                placed.Add(r);
-                EditorGUI.DrawRect(r, who.Tint);
-                GUI.Label(r, content, tag);
-            }
-            Handles.EndGUI();
         }
 
         // ---- Inspector

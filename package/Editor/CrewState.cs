@@ -3,20 +3,45 @@ using System.Collections.Generic;
 using System.Linq;
 using Newtonsoft.Json;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 namespace Crew
 {
     public class Agent
     {
-        public string id, name, task = "", status = "", team;   // team: helpers on the same job don't get in each other's way
+        public string id, name, task = "", status = "", team, role;   // team: agents from one app, which splits the work up itself
         public int color;
         public double joined, seen, acted;
         public int edits, conflicts;
+        public string phase, overview;
+        public double updated;
+        public List<string> responses = new List<string>();
+        [JsonIgnore] public bool Thinking => phase == "thinking" && updated >= acted && State.Now - updated < 90;
+        [JsonIgnore] public bool Done => phase == "done" && updated >= acted;
+        [JsonIgnore] public bool Working => !Done && !Thinking && (Busy || (phase == "working" && State.Now - updated < 90));
         public List<string> notices = new List<string>();
         [JsonIgnore] public bool Human => id == State.You;
         [JsonIgnore] public Color Tint => Human ? Color.white : State.Palette[color % State.Palette.Length];
         [JsonIgnore] public bool Busy => State.Now - acted < 2.5;
+        [JsonIgnore] public string Role => role ?? (role = Guess(name + " " + task));
+
+        /// The kinds of work that have a face, in the order of the colours in State.Palette.
+        public static readonly string[] Roles = { "builder", "coder", "lighting", "painter", "interface", "effects", "sound", "lead" };
+        static readonly string[] Signs = { null, "cod|script|logic|gameplay|bug|fix|program|physic", "light|sun|night|sky|fog|mood|camera", "paint|materi|color|colour|textur|look|art", "ui|hud|menu|score|interface|button|text", "effect|vfx|fx|particle|explo|spark|weather|rain|snow", "sound|audio|music", "lead|boss|main|director|manager|producer|foreman" };
+
+        static string Guess(string from)
+        {
+            // Whatever the agent called itself says it best, so the earliest word wins.
+            var best = 0; var at = int.MaxValue;
+            for (var i = 1; i < Signs.Length; i++)
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(from, @"\b(" + Signs[i] + (Signs[i].StartsWith("ui|") ? @")\b" : ")"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (m.Success && m.Index < at) { at = m.Index; best = i; }
+            }
+            return Roles[best];
+        }
+
         [JsonIgnore] public string Letter
         {
             get
@@ -51,7 +76,7 @@ namespace Crew
         {
             new Color(0.36f, 0.58f, 1f), new Color(0.20f, 0.82f, 0.70f), new Color(1f, 0.72f, 0.20f),
             new Color(0.93f, 0.45f, 0.72f), new Color(0.68f, 0.52f, 1f), new Color(0.98f, 0.52f, 0.36f),
-            new Color(0.62f, 0.82f, 0.28f), new Color(0.40f, 0.80f, 0.95f),
+            new Color(0.62f, 0.82f, 0.28f), new Color(0.95f, 0.86f, 0.68f),
         };
 
         class Saved
@@ -85,8 +110,31 @@ namespace Crew
             var json = SessionState.GetString("Crew.State", "");
             if (json != "") try { s = JsonConvert.DeserializeObject<Saved>(json) ?? new Saved(); } catch { s = new Saved(); }
             Reindex();
-            AssemblyReloadEvents.beforeAssemblyReload += () => SessionState.SetString("Crew.State", JsonConvert.SerializeObject(s));
+            AssemblyReloadEvents.beforeAssemblyReload += () =>
+            {
+                ResolvePendingIds();
+                SessionState.SetString("Crew.State", JsonConvert.SerializeObject(s));
+            };
+            EditorSceneManager.sceneClosing += (_, __) => ResolvePendingIds();
+            EditorSceneManager.sceneSaved += _ => ResolvePendingIds();
+            EditorApplication.playModeStateChanged += mode =>
+            {
+                if (mode == PlayModeStateChange.ExitingEditMode) ResolvePendingIds();
+            };
             EditorApplication.update += Sweep;
+        }
+
+        // Claims use instance IDs immediately. A new unsaved hierarchy only needs
+        // a global ID if it survives long enough to cross a scene or domain reload.
+        static void ResolvePendingIds()
+        {
+            var pending = s.claims.Where(c => c.path == null && c.gid == null &&
+                EditorUtility.InstanceIDToObject(c.obj) is GameObject).ToArray();
+            if (pending.Length == 0) return;
+            var objects = pending.Select(c => EditorUtility.InstanceIDToObject(c.obj)).ToArray();
+            var ids = new GlobalObjectId[objects.Length];
+            GlobalObjectId.GetGlobalObjectIdsSlow(objects, ids);
+            for (int i = 0; i < ids.Length; i++) pending[i].gid = ids[i].ToString();
         }
 
         public static void Changed() { Version++; Reindex(); Presence.Repaint(); }
@@ -109,7 +157,7 @@ namespace Crew
 
         public static string NameOf(string id) => id == You ? "You" : Find(id)?.name ?? id ?? "Outside";
 
-        public static Agent Join(string name, string task, string team = null)
+        public static Agent Join(string name, string task, string team = null, string role = null)
         {
             name = string.IsNullOrWhiteSpace(name) ? "Agent" : name.Trim();
             if (name.Length > 24) name = name.Substring(0, 24);
@@ -120,7 +168,11 @@ namespace Crew
             while (Find(id) != null) id = baseId + "-" + ++n;
             s.away.RemoveAll(x => x.id == id);
             if (n > 1) name += " " + n;
-            var a = new Agent { id = id, name = name, task = task ?? "", team = team, color = Enumerable.Range(0, 1000).First(i => i >= s.agents.Count || !s.agents.Any(x => !x.Human && x.color == i)), joined = Now, seen = Now };
+            var a = new Agent { id = id, name = name, task = task ?? "", team = team, role = Array.IndexOf(Agent.Roles, role) >= 0 ? role : null, joined = Now, seen = Now };
+            // The colour of its work, unless someone here has that one.
+            var own = Array.IndexOf(Agent.Roles, a.Role);
+            bool Taken(int i) => s.agents.Any(x => !x.Human && x.color == i);
+            a.color = Taken(own) ? Enumerable.Range(0, 1000).First(i => i >= s.agents.Count || !Taken(i)) : own;
             s.agents.Add(a);
             Log(id, "joined" + (a.task == "" ? "" : ": " + a.task));
             UpdateAutoRefresh();
@@ -192,8 +244,9 @@ namespace Crew
         public static bool IsAncestorOfClaim(int obj) => ancestors.Contains(obj);
 
         public static void Made(int obj, string agent) => s.makers[obj] = agent;
-        /// The same agent, or two helpers on the same job.
-        public static bool Together(string a, string b) => a == b || Find(a)?.team is string team && Find(b)?.team == team;
+        /// Their own, or a helper's from the same app that is only held by having touched it. What they
+        /// hold on purpose, and files, stay theirs.
+        public static bool Together(Claim c, string agent) => c.agent == agent || !c.pinned && c.path == null && Find(c.agent)?.team is string team && Find(agent)?.team == team;
 
         public static bool MadeBy(int obj, string agent) => s.makers.TryGetValue(obj, out var m) && m == agent;
 
@@ -216,7 +269,7 @@ namespace Crew
         public static Claim LockedAbove(GameObject go, string agent)
         {
             for (var t = go.transform.parent; t != null; t = t.parent)
-                if (byObj.TryGetValue(t.gameObject.GetInstanceID(), out var c) && c.pinned && !Together(c.agent, agent)) return c;
+                if (byObj.TryGetValue(t.gameObject.GetInstanceID(), out var c) && c.pinned && c.agent != agent) return c;
             return null;
         }
 
@@ -239,7 +292,7 @@ namespace Crew
             if (!ancestors.Contains(obj)) return null;
             foreach (var c in s.claims)
             {
-                if (c.path != null || Together(c.agent, agent)) continue;
+                if (c.path != null || Together(c, agent)) continue;
                 var go = EditorUtility.InstanceIDToObject(c.obj) as GameObject;
                 if (go == null) continue;
                 for (var t = go.transform.parent; t != null; t = t.parent)
@@ -249,16 +302,16 @@ namespace Crew
         }
 
         /// Null on success, otherwise the claim that is in the way.
-        public static Claim TryClaim(string agent, GameObject go, bool pinned, string doing)
+        public static Claim TryClaim(string agent, GameObject go, bool pinned, string doing, bool created = false)
         {
             var id = go.GetInstanceID();
             var other = Covering(go);
-            if (other == null || Together(other.agent, agent)) other = ForeignBelow(id, agent);
-            if (other != null && !Together(other.agent, agent)) return other;
+            if (other == null || Together(other, agent)) other = ForeignBelow(id, agent);
+            if (other != null && !Together(other, agent)) return other;
             var c = ClaimOn(id);
             if (c == null)
             {
-                c = new Claim { obj = id, agent = agent, label = PathOf(go), gid = GlobalObjectId.GetGlobalObjectIdSlow(go).ToString() };
+                c = new Claim { obj = id, agent = agent, label = PathOf(go), gid = created && !EditorApplication.isPlaying ? null : GlobalObjectId.GetGlobalObjectIdSlow(go).ToString() };
                 s.claims.Add(c);
                 byObj[id] = c;
                 for (var t = go.transform.parent; t != null; t = t.parent) ancestors.Add(t.gameObject.GetInstanceID());
@@ -270,7 +323,7 @@ namespace Crew
         public static Claim TryClaim(string agent, string path, bool pinned, string doing)
         {
             var c = ClaimOn(path);
-            if (c != null && !Together(c.agent, agent)) return c;
+            if (c != null && !Together(c, agent)) return c;
             if (c == null)
             {
                 c = new Claim { path = path, agent = agent, label = path };
@@ -305,18 +358,22 @@ namespace Crew
             nextSweep = Now + 2;
             var gone = s.agents.Where(a => !a.Human && Now - a.seen > IdleSeconds).Select(a => a.id).ToList();
             foreach (var id in gone) { s.away.RemoveAll(a => a.id == id); s.away.Add(Find(id)); Leave(id); }
+            var remapped = false;
             var removed = s.claims.RemoveAll(c =>
             {
                 if (c.path == null && EditorUtility.InstanceIDToObject(c.obj) == null)
                 {
                     // Scene reloads and Play Mode give objects new ids.
-                    if (GlobalObjectId.TryParse(c.gid, out var g) && GlobalObjectId.GlobalObjectIdentifierToObjectSlow(g) is GameObject go)
+                    if (c.gid != null && GlobalObjectId.TryParse(c.gid, out var g) && GlobalObjectId.GlobalObjectIdentifierToObjectSlow(g) is GameObject go)
+                    {
                         c.obj = go.GetInstanceID();
+                        remapped = true;
+                    }
                     else return !EditorApplication.isPlayingOrWillChangePlaymode;
                 }
                 return !c.pinned && Now - c.touched > AutoClaimSeconds;
             });
-            if (removed > 0) Changed();
+            if (removed > 0 || remapped) Changed();
         }
 
         public static string PathOf(GameObject go)

@@ -127,6 +127,23 @@ r = await A.run(`return ${F('Made')}.GetComponent<CrewLiveProbe>().total;`);
 check('picking up where it was', r.result < before + 100, { before, r });
 r = await A.tool('edit_file', { path: SCRIPT, old: 'total -= step', new: 'total -= nonsense' });
 check('a mistake leaves the game as it was', /CS0103/.test(r.error ?? ''), r);
+
+// Several steps in one call, including a script that uses the one after it, and a picture at the end.
+const P1 = 'Assets/CrewBuildOne.cs', P2 = 'Assets/CrewBuildTwo.cs';
+r = await A.tool('build', { steps: [{ file: P1, content: 'public static class CrewBuildOne { public static int Get() => CrewBuildTwo.Value; }\n' }, { file: P2, content: 'public static class CrewBuildTwo { public static int Value = 7; }\n' }, { run: 'return CrewBuildOne.Get();', doing: 'using both' }] });
+check('a build of several steps', !r.error && r.did?.[2] === 'using both: 7' && r.playing && r.image, r);
+r = await A.tool('build', { steps: [{ run: 'return 1;', doing: 'first' }, { run: 'return Nope;', doing: 'second' }, { run: 'return 3;', doing: 'third' }] });
+check('a build stops where it fails', r.isError && /Step 2, second/.test(r.error) && r.did.length === 1, r);
+
+// Two agents in one app may build on each other's things. One in another app still can't.
+const { agent: helper } = await A.tool('join', { agent: undefined, name: 'Helper', task: 'test', role: 'lighting' });
+await A.run(`var g = new GameObject("Shared"); g.transform.parent = GameObject.Find("Crew live").transform; return 1;`);
+r = await A.tool('run', { agent: helper, doing: 'adding a light', code: `${F('Shared')}.AddComponent<Light>(); return 1;` });
+check("an app's own agents don't block each other", !r.error, r);
+r = await B.run(`${F('Shared')}.transform.localPosition = Vector3.one; return 1;`);
+check("but other apps' still do", /Conflict/.test(r.error ?? ''), r);
+await A.tool('run', { agent: helper, doing: 'tidying', code: `Object.Destroy(${F('Shared')}); return 1;` });
+await A.tool('leave', { agent: helper });
 r = await A.tool('edit_file', { path: SCRIPT, old: 'total -= nonsense', new: 'total = 0; step = step' });
 r = await A.tool('edit_file', { path: OLD, old: 'Value = 1', new: 'Value = 2' });
 check('a script the game already has waits', /until it stops/.test(r.note ?? ''), r);
@@ -186,7 +203,7 @@ await sleep(2500);
 await A.join('Alpha');
 check("\"don't keep\" throws it all away", await S(`${F('Two')}.transform.localPosition.x == 4 && ${F('One')}.transform.localPosition == Vector3.zero`));
 
-await A.run(`AssetDatabase.DeleteAsset("${SCRIPT}"); AssetDatabase.DeleteAsset("${OLD}");`);
+await A.run(`AssetDatabase.DeleteAsset("${SCRIPT}"); AssetDatabase.DeleteAsset("${OLD}"); AssetDatabase.DeleteAsset("${P1}"); AssetDatabase.DeleteAsset("${P2}");`);
 await B.tool('leave');
 execFileSync('unity', ['command', 'script', 'eval', `Crew.State.ReleaseAll("you"); return 1;`, '--project-path', project], { stdio: 'pipe' });
 await A.run(`Object.DestroyImmediate(GameObject.Find("Crew live"));`);
