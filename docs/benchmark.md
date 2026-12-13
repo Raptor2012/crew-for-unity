@@ -30,9 +30,9 @@ From the logs of the six runs:
 
 ## The film
 
-The Unity footage is real. Each mode is one screen recording of the Editor, about five minutes long, and the film plays it at changing speeds. The Crew recording is never cut, and the clock in its corner shows the time since the prompt was sent.
+The Unity footage is real. Each mode is one screen recording of the Editor, about five minutes long, and the film plays it at changing speeds. The Crew recording is never cut, and the clock at the bottom left shows the time since the prompt was sent.
 
-- **The prompt.** The lead's first message is the sentence typed in the film, word for word. The app window and the prompt box in the film are drawn.
+- **The prompt.** The lead's first message is the sentence typed in the film, word for word. The prompt box in the film is drawn.
 - **The design.** The agents did not invent the game from that sentence. The project held an [instructions page](film/lead.md) for the lead and a [design brief](film/agents.md) with the measurements, colors and build order for each agent. The agents wrote the C# that builds every mesh, material and script from it.
 - **The ramp.** "Build a big yellow jump ramp so the car can fly over the train." was sent to the lead as a second message while the game ran. Nothing else was sent, and no size was given. The agent read its own car script and sized the ramp from it. We made three recordings, two with Crew and one without, and in each the car landed on the far side on its first flight.
 - **Play and Stop.** A script pressed Play once the car and train scripts had compiled, and pressed Stop after the car landed. After Stop it pressed Play again for the replay.

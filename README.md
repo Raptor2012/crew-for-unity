@@ -6,7 +6,7 @@ Several AI agents can build in one Unity Editor at once. Crew puts each agent's 
 
 **Works with any AI agent** that speaks [MCP](https://modelcontextprotocol.io). Claude Code, Codex, Antigravity and Unity AI connect in one click. Use one, or mix several in the same Editor.
 
-https://github.com/user-attachments/assets/d1c8ec0c-f9f0-4d2c-bd1f-e58afe33d8eb
+https://github.com/user-attachments/assets/06d9f446-ed85-4af6-8cf7-665232d52135
 
 *One prompt, four agents, one Editor. The jump ramp was asked for while the game ran, and it was still there after Stop.*
 
