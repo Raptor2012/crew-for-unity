@@ -1,14 +1,20 @@
 # Crew for Unity
 
-**Build your Unity game while you play it.** Press Play, type what you want, and AI agents change the game as it runs. Press Stop, and it all stays.
+**See every agent.**
 
-Several agents can work in the same Editor at once. You see who is changing what, they stay off each other's work, and your own edits always win.
+Several AI agents can build in one Unity Editor at once. Crew puts each agent's name on what it is editing, and a panel shows what each one is doing. Press Play and they keep working in the running game. Press Stop, and what they built stays.
 
 **Works with any AI agent** that speaks [MCP](https://modelcontextprotocol.io). Claude Code, Codex, Antigravity and Unity AI connect in one click. Use one, or mix several in the same Editor.
 
-https://github.com/user-attachments/assets/259229c3-406a-4f0e-85ae-914ff834d4c0
+https://github.com/user-attachments/assets/d1c8ec0c-f9f0-4d2c-bd1f-e58afe33d8eb
 
-*The sunset, trees, coins and gas station were all asked for while the car kept driving.*
+*One prompt, four agents, one Editor. The jump ramp was asked for while the game ran, and it was still there after Stop.*
+
+[The film in 2K](https://github.com/Raptor2012/crew-for-unity/releases/download/v0.4.0/crew-for-unity.mp4) · [How it was made, and the benchmark](docs/benchmark.md)
+
+**23% less time.** A lead and four agents built the same car with Crew and with Unity's own MCP server, three times each. Crew averaged 212 seconds against 277, and was faster every time. Its agents run C# in memory inside the Editor, and one call returns the camera view.
+
+The Unity footage in the film is real and sped up. The agents built from a written design brief, and the prompt box is drawn. [Details](docs/benchmark.md#the-film).
 
 ## Install
 
@@ -29,11 +35,11 @@ You need Unity 6 (6000.0 or newer), [Node.js](https://nodejs.org) 18 or newer, a
    | Antigravity | `.agents/mcp_config.json` |
    | Unity AI | `UserSettings/mcp.json` |
 
-3. With Claude Code or Codex installed and signed in, press Play, type this in the box at the top of **Window > Crew**, and press Enter:
+3. Open the Unity project folder in your agent app, not a folder above or inside. Trust the project or allow the `crew` server if it asks. Press Play in Unity, then ask:
 
-   > Make it a warm sunset with light fog.
+   > Use crew. Make it a warm sunset with light fog.
 
-To work from the app instead, open the Unity project folder in it, not a folder above or inside. Trust the project or allow the `crew` server if it asks, and try:
+If your app can start subagents, ask it to split up the work. You can also open separate agent sessions in the same project. Each agent joins Crew under its own job title.
 
 > Use crew. Start three subagents, Layout, Lighting and Props, and build a small cafe at the origin.
 
@@ -53,40 +59,40 @@ When you stop, Crew keeps what you and the agents changed and drops what the gam
 
 Your changes also survive the game restarting a level or loading another one. Changes to scripts the game was already using wait until you stop.
 
-## Say what you want
+## Short edits
 
-Type what you want in the box at the top of **Window > Crew** (Ctrl+Shift+K, or Cmd+Shift+K on a Mac) and press Enter. Agents in other apps get the same thing as the `do` tool.
+Give each agent a job title such as Level Designer, Gameplay Engineer or Lighting Artist. When it already knows what to change, it can send `layout`, `run` or `build` with a `name` and optional `role` in the first call. Use `join` for the scene overview and script context.
 
-Most of the time an agent takes goes on taking turns: ask for something, wait, read the answer, ask again. Here the AI gets the scene up front, splits a big job between several writers, and each piece appears in Unity the moment it is written.
+For example, run this in the project folder to place a grid of empty spawn markers in the active scene.
 
-You can ask for several things at once. A quick change takes about 10 seconds and a small scene about half a minute. It needs Claude Code or Codex installed and signed in, uses that plan, and is about twice as fast with Claude Code.
+```sh
+node Library/Crew/crew.mjs layout "name=Level Designer" role=builder root=Spawns prefix=Slot columns=8 rows=6 "step=[2,0,0]" "rowStep=[0,0,3]"
+```
 
-### How fast
+MCP keeps the agent connected and returns an `agent` ID for follow-up calls. A CLI edit with `name` disconnects automatically. To hold claims across CLI commands, use `join`, pass the returned `agent` ID and call `leave` when finished.
 
-"Add 16 spinning gold coins along the road", with a score, from sending the request to playing the result:
-
-| Crew | Claude Code | Antigravity | Codex |
-| --- | --- | --- | --- |
-| **12 s** | 34 s | 115 s | 134 s |
-
-Timed on 11 December 2026 in the same small project. Each of the others had one run, using Unity's own MCP server, and Crew's is the slowest of several. Crew and Claude Code both ran Claude Sonnet, Codex ran GPT-6.2 Sol, and Antigravity ran Gemini 4 Hydrogen. The others also think longer and test what they made, which Crew mostly skips: it acts on errors, and looks at a picture of bigger builds.
+A layout creates a new root with up to 1,024 children in row order. Choose `kind` from `empty`, `point` (light), `cube`, `sphere`, `cylinder`, `capsule`, `plane` or `quad`. Set `origin` for the root and `rotation` and `scale` for the children. Give one row a positive `radius` for an XZ ring. In Edit Mode, each layout has its own Undo step. In Play Mode it uses the same persistence checks as scripted changes.
 
 ## What you see
 
-- **Toolbar:** a colored face for each agent, bright while it edits. On Unity 6.3 and newer it's a count of agents instead, which you turn on by right-clicking the toolbar.
-- **Scene view:** an outline and a name tag on what each agent is changing.
+- In both Edit Mode and Play Mode, Scene and Game views show who is editing each object. Objects without a renderer get a marker at their pivot in Game view. Toggle **Agents in Game view** to hide Game view overlays.
+- Expand an agent card to read its last 12 public updates and jump to claimed objects. **Recent activity** shows three entries until you choose **Show all**.
+- Agent apps can call `report` with an agent ID, a phase (`thinking`, `working`, or `done`), a short `overview` and an optional `response`. Thinking is an explicit status. Crew only displays the updates shared by the agent. Send follow-up requests in the same agent app.
+- **Toolbar:** a face for each agent, bright while it edits. On Unity 6.3 and newer it's a count of agents instead, which you turn on by right-clicking the toolbar.
 - **Hierarchy and Project:** a stripe and badge on what each agent holds.
 - **Inspector:** who holds the selected object.
 - **Crew window:** everyone here, and everything they have done.
 
+Each kind of agent has its own character and color: builder, coder, lighting, painter, interface, effects, sound and lead. An agent picks one when it joins, or Crew picks from what it says it's doing.
+
 ## How agents stay out of each other's way
 
-- Changing something holds it for that agent until 90 seconds after its last edit. `claim` holds it until released.
-- Every run is compared with the scene before it. If it touched something another agent holds, or threw an error, all its scene and material changes are put back and the agent is told why.
+- Changing something holds it for that agent until 90 seconds after its last edit. Agents started from the same app can share. `claim` holds it until released.
+- Every scripted run is compared with the scene before it. If it touched something another agent holds, or threw an error, all its scene and material changes are put back and the agent is told why.
 - Anything you change by hand while agents are connected is locked against them until you press **Unlock**.
 - Auto Refresh is off while agents are connected. `compile` waits for agents that are mid-edit, then imports and compiles once for everyone. Switching back to the Unity window triggers it too.
 
-Agents run C# through Unity's own compiler, in memory, so ordinary edits never trigger a script reload. With four agents working at once, an edit takes about a third of a second.
+Agents run C# through Unity's own compiler, in memory, so ordinary edits never trigger a script reload. [Timings](docs/benchmark.md).
 
 ## Tools agents get
 
@@ -94,8 +100,10 @@ Agents run C# through Unity's own compiler, in memory, so ordinary edits never t
 | --- | --- |
 | `join`, `leave` | Arrive under a name, and go |
 | `status` | Who is here and what they hold |
-| `do` | Say what you want, and get it the quick way |
+| `report` | Post an update to the agent's card |
+| `layout` | Place a line, grid or ring under a new root |
 | `run` | Run C# in the Editor |
+| `build` | Several scripts and runs in one call, so there are fewer turns |
 | `claim`, `release` | Reserve objects or files, and give them back |
 | `edit_file` | Create or edit a script or text file |
 | `compile` | Import and compile, once for everyone |
@@ -122,5 +130,3 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License
 
 [MIT](LICENSE.md). Crew is not affiliated with Unity Technologies, or with the makers of the AI apps named here.
-
-Music in the video: "Enthusiast" by [Tours](https://freemusicarchive.org/music/Tours/), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), edited.

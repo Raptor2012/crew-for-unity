@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0
+
+- Each agent has its own character and color, picked from its job: builder, coder, lighting, painter, interface, effects, sound or lead.
+- Name tags and outlines show who is editing what in the Scene view and the Game view, in Edit Mode and Play Mode. **Agents in Game view** in **Window > Crew** turns the Game view ones off.
+- **Window > Crew** has a card for each agent with what it is doing. Agents post updates to their card with the new `report` tool.
+- The window shows how many Play Mode changes will be kept, and how many were kept after Stop.
+- New `layout` tool: a line, grid or ring of up to 1,024 objects in one call.
+- New `build` tool: several scripts and runs in one call.
+- `layout`, `run` and `build` can be an agent's first call, so a short edit needs no `join`.
+- Subagents started from the same app can build on each other's work.
+- With the Unity Pipeline package in the project, runs compile inside the Editor, which is quicker.
+- A run that fails only because `0.5` should be `0.5f` is corrected and run, without a trip back to the agent.
+- Removed: the ask box in **Window > Crew** and the `do` tool. Ask from your agent app instead.
+
 ## 0.3.1
 
 - A sky painted while the game runs no longer turns grey when it stops.
