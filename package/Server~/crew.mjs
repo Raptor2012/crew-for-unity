@@ -137,6 +137,9 @@ async function build({ agent, steps = [], play }) {
     if (r.error) return stop('The game didn\'t start', r);
     playing = true;
   }
+  // Some clients drop step objects on the way and send [null] or [true]; say so, or the agent just retries the same way.
+  const lost = steps.findIndex((s) => !s || typeof s !== 'object');
+  if (lost >= 0) return { error: `Step ${lost + 1} arrived as ${JSON.stringify(steps[lost])}, not as an object, so its content was lost on the way. Send each step as an object with doing and run, or file and content. If that keeps happening, use the run and edit_file tools instead.` };
   const todo = steps.map((s, i) => ({ ...s, n: i + 1 }));
   for (let s; (s = todo.shift());) {
     const what = `Step ${s.n}, ${s.file ?? s.doing ?? 'code'}`;
@@ -191,7 +194,7 @@ const tools = [
   tool('build', 'The quickest way to make a change: send all of it in one call, scripts and scene edits together. The steps happen in order and stop at the first that fails. Comes back with any errors, including ones the game throws just after, and a picture from the game camera. Check it against the brief and fix what is visibly wrong.',
     { ...identity, play: { type: 'boolean', description: 'Start the game first, if it is not running. True whenever there are new scripts, unless the user wants it stopped: in a running game they work at once and need no compile, and what you change stays when it stops.' },
       steps: { type: 'array', minItems: 1, description: 'Each is either a file (file and content) or code to run (run and doing). Write a script before the code that uses it.',
-        items: { type: 'object', properties: { file: str('A script or text file to write, such as Assets/Scripts/Door.cs.'), content: str('The whole file.'), run: str('C# statements, as for the run tool.'), doing: str('What the code does, in 2 to 6 words.') } } } }, ['steps']),
+        items: { type: 'object', properties: { file: str('A script or text file to write, such as Assets/Scripts/Door.cs.'), content: str('The whole file.'), run: str('C# statements, as for the run tool.'), doing: str('What the step does, in 2 to 6 words.') }, required: ['doing'] } } }, ['steps']),
   tool('report', 'Optional. Post a short progress update on your Crew card for the user. Use thinking while planning, working during implementation, done when finished.',
     { agent, phase: { type: 'string', enum: ['thinking','working','done'] }, overview: { type: 'string', minLength: 1, maxLength: 120 }, response: { type: 'string', maxLength: 2000, description: 'Optional public response with details, findings or verification.' } }, ['agent','phase','overview']),
   tool('status', 'Who is here, what each agent holds, and whether the Editor is compiling or in Play Mode.', {}, []),
