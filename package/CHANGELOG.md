@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Agents get shorter instructions, so a build takes fewer calls. `report` is optional, and `join` is only needed to look at the scene first.
+- When an app sends a `build` step that arrives empty, Crew says so and points to `run`. Before, the agent retried the same way and lost its code each time. This happened most with Antigravity.
+- Each `build` step needs `doing`.
+
 ## 0.4.0
 
 - Each agent has its own character and color, picked from its job: builder, coder, lighting, painter, interface, effects, sound or lead.
