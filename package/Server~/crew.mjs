@@ -176,7 +176,25 @@ const agent = str('Your id, from join.');
 const vec = (description) => ({ type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description });
 const targets = { type: 'array', items: { type: 'string' }, description: 'Hierarchy paths ("Arena/Rock"), "id:<number>", or files ("Assets/...").' };
 // Claude Code looks tools up before using them unless told otherwise, which takes it a turn.
-const tool = (name, description, properties, required) => ({ name, description, inputSchema: { type: 'object', properties, required }, _meta: { 'anthropic/alwaysLoad': true } });
+// Hints tell hosts what a call can do. Everything runs in the local Editor, so openWorldHint is always false.
+const hint = (readOnlyHint, destructiveHint, idempotentHint) => ({ readOnlyHint, destructiveHint, idempotentHint, openWorldHint: false });
+const hints = {
+  layout: hint(false, false, false),   // adds a new root each time
+  join: hint(false, false, false),     // every call registers a new agent
+  build: hint(false, true, false),     // runs C# and writes files
+  report: hint(false, false, false),   // appends a response each time
+  status: hint(true, false, true),
+  claim: hint(false, false, true),
+  release: hint(false, false, true),
+  run: hint(false, true, false),       // arbitrary C# in the Editor
+  edit_file: hint(false, true, false), // overwrites files, and old/new is not repeatable
+  compile: hint(false, false, true),
+  look: hint(true, false, true),       // a temporary camera, removed afterwards
+  play: hint(false, false, true),
+  stop: hint(false, false, true),
+  leave: hint(false, false, true),
+};
+const tool = (name, description, properties, required) => ({ name, description, inputSchema: { type: 'object', properties, required }, annotations: { title: name, ...hints[name] }, _meta: { 'anthropic/alwaysLoad': true } });
 
 const role = { type: 'string', enum: ['builder', 'coder', 'lighting', 'painter', 'interface', 'effects', 'sound', 'lead'], description: 'Your job. It picks your portrait and colour in the Editor.' };
 const identity = { agent, name: str('For a new agent pass a job title such as Level Designer instead of agent.'), role };
