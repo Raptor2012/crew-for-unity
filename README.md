@@ -1,5 +1,7 @@
 # Crew for Unity
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/raptor2012/crew-for-unity)](https://m8ven.ai/mcp/raptor2012/crew-for-unity?s=readme)
+
 **See every agent.**
 
 Several AI agents can build in one Unity Editor at once. Crew puts each agent's name on what it is editing, and a panel shows what each one is doing. Press Play and they keep working in the running game. Press Stop, and what they built stays.
