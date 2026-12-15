@@ -1,14 +1,12 @@
-# Crew for Unity
+<h1><img src="docs/brand/banner.png" alt="Crew for Unity. See every agent."></h1>
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/raptor2012-crew-for-unity-wunekm?v=2aef1628707ec98dde84c89a8544cd4f)](https://m8ven.ai/mcp/raptor2012-crew-for-unity-wunekm?s=readme)
-
-**See every agent.**
 
 Several AI agents can build in one Unity Editor at once. Crew puts each agent's name on what it is editing, and a panel shows what each one is doing. Press Play and they keep working in the running game. Press Stop, and what they built stays.
 
 **Works with any AI agent** that speaks [MCP](https://modelcontextprotocol.io). Claude Code, Codex, Antigravity and Unity AI connect in one click. Use one, or mix several in the same Editor.
 
-https://github.com/user-attachments/assets/06d9f446-ed85-4af6-8cf7-665232d52135
+https://github.com/user-attachments/assets/dda11d53-19c9-453a-a787-af8016ea01e0
 
 *One prompt, four agents, one Editor. The jump ramp was asked for while the game ran, and it was still there after Stop.*
 

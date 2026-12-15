@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New icon: one large square for the lead and four small ones for its agents.
+
 ## 0.4.1
 
 - Agents get shorter instructions, so a build takes fewer calls. `report` is optional, and `join` is only needed to look at the scene first.
