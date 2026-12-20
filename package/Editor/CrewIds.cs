@@ -14,7 +14,11 @@ namespace Crew
     {
 #if UNITY_6000_7_OR_NEWER
         const string SessionKey = "Crew.Ids";
+        // Each EntityId gets the next free int, so two objects never share an id
+        // (folding the 64-bit EntityId into 32 bits collided).
         static readonly Dictionary<int, EntityId> s_ToEntity = new Dictionary<int, EntityId>();
+        static readonly Dictionary<ulong, int> s_ToId = new Dictionary<ulong, int>();
+        static int s_Next = 1;
 
         // Crew keeps ids in its state across domain reloads, as instance IDs used to survive them,
         // so the map does too. Like instance IDs, they last for one Editor session.
@@ -24,7 +28,10 @@ namespace Crew
             {
                 var at = pair.IndexOf(':');
                 if (at > 0 && int.TryParse(pair.Substring(0, at), out var id) && ulong.TryParse(pair.Substring(at + 1), out var raw))
+                {
                     s_ToEntity[id] = EntityId.FromULong(raw);
+                    s_ToId[raw] = id;
+                }
             }
             AssemblyReloadEvents.beforeAssemblyReload += Save;
         }
@@ -42,10 +49,16 @@ namespace Crew
         {
             if (e == EntityId.None) return 0;
             ulong raw = EntityId.ToULong(e);
-            int id = unchecked((int)(raw ^ (raw >> 32)));
-            if (id == 0) id = 1;
-            lock (s_ToEntity) s_ToEntity[id] = e;
-            return id;
+            lock (s_ToEntity)
+            {
+                if (s_ToId.TryGetValue(raw, out var id)) return id;
+                // Skip ids a saved map already uses.
+                while (s_ToEntity.ContainsKey(s_Next)) s_Next++;
+                id = s_Next++;
+                s_ToId[raw] = id;
+                s_ToEntity[id] = e;
+                return id;
+            }
         }
 
         public static EntityId ToEntity(int id)
