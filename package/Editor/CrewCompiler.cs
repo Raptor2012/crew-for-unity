@@ -37,8 +37,13 @@ namespace Crew
             var data = EditorApplication.applicationContentsPath;
             var windows = Application.platform == RuntimePlatform.WindowsEditor;
             var mac = Application.platform == RuntimePlatform.OSXEditor;
-            dotnet = data + "/NetCoreRuntime/dotnet" + (windows ? ".exe" : "");
-            csc = data + "/DotNetSdkRoslyn/csc.dll";
+            var exe = windows ? ".exe" : "";
+            // Unity 6.7 moved the compiler from NetCoreRuntime + DotNetSdkRoslyn into DotNetSdk.
+            dotnet = new[] { data + "/NetCoreRuntime/dotnet" + exe, data + "/DotNetSdk/dotnet" + exe }.FirstOrDefault(File.Exists);
+            csc = File.Exists(data + "/DotNetSdkRoslyn/csc.dll") ? data + "/DotNetSdkRoslyn/csc.dll"
+                : Directory.Exists(data + "/DotNetSdk/sdk")
+                    ? Directory.GetDirectories(data + "/DotNetSdk/sdk").Select(d => d.Replace('\\', '/') + "/Roslyn/bincore/csc.dll").Where(File.Exists).OrderByDescending(f => f).FirstOrDefault()
+                    : null;
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var sb = new StringBuilder("-nologo -nostdlib+ -target:library -langversion:9.0 -debug:portable -utf8output\n");
             var defines = EditorUserBuildSettings.activeScriptCompilationDefines.Append("UNITY_EDITOR").Distinct().ToArray();
@@ -152,9 +157,12 @@ namespace Crew
 
         static string Csc(string args)
         {
+            if (dotnet == null || csc == null) return "Crew can't find Unity's C# compiler under " + EditorApplication.applicationContentsPath + ".";
             var p = new Process { StartInfo = new ProcessStartInfo(dotnet, $"\"{csc}\" -shared -noconfig @\"{refs}\" {args}")
                 { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8 } };
             p.StartInfo.EnvironmentVariables["DOTNET_HOST_PATH"] = dotnet;
+            p.StartInfo.EnvironmentVariables["DOTNET_ROOT"] = Path.GetDirectoryName(dotnet);
+            p.StartInfo.EnvironmentVariables["DOTNET_MULTILEVEL_LOOKUP"] = "0";
             p.Start();
             var output = p.StandardOutput.ReadToEnd();
             p.WaitForExit();

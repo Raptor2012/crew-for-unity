@@ -129,9 +129,9 @@ namespace Crew
         static void ResolvePendingIds()
         {
             var pending = s.claims.Where(c => c.path == null && c.gid == null &&
-                EditorUtility.InstanceIDToObject(c.obj) is GameObject).ToArray();
+                CrewIds.ToObject(c.obj) is GameObject).ToArray();
             if (pending.Length == 0) return;
-            var objects = pending.Select(c => EditorUtility.InstanceIDToObject(c.obj)).ToArray();
+            var objects = pending.Select(c => CrewIds.ToObject(c.obj)).ToArray();
             var ids = new GlobalObjectId[objects.Length];
             GlobalObjectId.GetGlobalObjectIdsSlow(objects, ids);
             for (int i = 0; i < ids.Length; i++) pending[i].gid = ids[i].ToString();
@@ -146,8 +146,8 @@ namespace Crew
             {
                 if (c.path != null) { byPath[c.path] = c; continue; }
                 byObj[c.obj] = c;
-                var go = EditorUtility.InstanceIDToObject(c.obj) as GameObject;
-                if (go != null) for (var t = go.transform.parent; t != null; t = t.parent) ancestors.Add(t.gameObject.GetInstanceID());
+                var go = CrewIds.ToObject(c.obj) as GameObject;
+                if (go != null) for (var t = go.transform.parent; t != null; t = t.parent) ancestors.Add(t.gameObject.CrewId());
             }
         }
 
@@ -258,7 +258,7 @@ namespace Crew
             string maker = null;
             for (var t = go.transform; t != null; t = t.parent)
             {
-                var id = t.gameObject.GetInstanceID();
+                var id = t.gameObject.CrewId();
                 if (byObj.TryGetValue(id, out var c) && (c.pinned || maker == null || maker == c.agent)) return c;
                 if (maker == null) s.makers.TryGetValue(id, out maker);
             }
@@ -269,7 +269,7 @@ namespace Crew
         public static Claim LockedAbove(GameObject go, string agent)
         {
             for (var t = go.transform.parent; t != null; t = t.parent)
-                if (byObj.TryGetValue(t.gameObject.GetInstanceID(), out var c) && c.pinned && c.agent != agent) return c;
+                if (byObj.TryGetValue(t.gameObject.CrewId(), out var c) && c.pinned && c.agent != agent) return c;
             return null;
         }
 
@@ -284,7 +284,7 @@ namespace Crew
 
         public static int FreesIn(Claim c) => Math.Max(1, (int)(AutoClaimSeconds - (Now - c.touched)));
 
-        public static string Label(Claim c) => c.path ?? (EditorUtility.InstanceIDToObject(c.obj) is GameObject go && go != null ? PathOf(go) : c.label);
+        public static string Label(Claim c) => c.path ?? (CrewIds.ToObject(c.obj) is GameObject go && go != null ? PathOf(go) : c.label);
 
         /// A claim held by someone else at or below this object (moving a parent moves their piece).
         public static Claim ForeignBelow(int obj, string agent)
@@ -293,10 +293,10 @@ namespace Crew
             foreach (var c in s.claims)
             {
                 if (c.path != null || Together(c, agent)) continue;
-                var go = EditorUtility.InstanceIDToObject(c.obj) as GameObject;
+                var go = CrewIds.ToObject(c.obj) as GameObject;
                 if (go == null) continue;
                 for (var t = go.transform.parent; t != null; t = t.parent)
-                    if (t.gameObject.GetInstanceID() == obj) return c;
+                    if (t.gameObject.CrewId() == obj) return c;
             }
             return null;
         }
@@ -304,7 +304,7 @@ namespace Crew
         /// Null on success, otherwise the claim that is in the way.
         public static Claim TryClaim(string agent, GameObject go, bool pinned, string doing, bool created = false)
         {
-            var id = go.GetInstanceID();
+            var id = go.CrewId();
             var other = Covering(go);
             if (other == null || Together(other, agent)) other = ForeignBelow(id, agent);
             if (other != null && !Together(other, agent)) return other;
@@ -314,7 +314,7 @@ namespace Crew
                 c = new Claim { obj = id, agent = agent, label = PathOf(go), gid = created && !EditorApplication.isPlaying ? null : GlobalObjectId.GetGlobalObjectIdSlow(go).ToString() };
                 s.claims.Add(c);
                 byObj[id] = c;
-                for (var t = go.transform.parent; t != null; t = t.parent) ancestors.Add(t.gameObject.GetInstanceID());
+                for (var t = go.transform.parent; t != null; t = t.parent) ancestors.Add(t.gameObject.CrewId());
             }
             c.pinned |= pinned; c.touched = Now; c.doing = doing ?? c.doing;
             return null;
@@ -338,7 +338,7 @@ namespace Crew
         public static void HumanTook(GameObject go, string doing)
         {
             Human();
-            for (Claim c; (c = Covering(go)) != null && c.agent != You || (c = ForeignBelow(go.GetInstanceID(), You)) != null;)
+            for (Claim c; (c = Covering(go)) != null && c.agent != You || (c = ForeignBelow(go.CrewId(), You)) != null;)
             {
                 s.claims.Remove(c);
                 Notify(c.agent, $"The user edited {PathOf(go)} by hand, so your claim on {Label(c)} is gone. Leave it as they put it.");
@@ -361,12 +361,12 @@ namespace Crew
             var remapped = false;
             var removed = s.claims.RemoveAll(c =>
             {
-                if (c.path == null && EditorUtility.InstanceIDToObject(c.obj) == null)
+                if (c.path == null && CrewIds.ToObject(c.obj) == null)
                 {
                     // Scene reloads and Play Mode give objects new ids.
                     if (c.gid != null && GlobalObjectId.TryParse(c.gid, out var g) && GlobalObjectId.GlobalObjectIdentifierToObjectSlow(g) is GameObject go)
                     {
-                        c.obj = go.GetInstanceID();
+                        c.obj = go.CrewId();
                         remapped = true;
                     }
                     else return !EditorApplication.isPlayingOrWillChangePlaymode;

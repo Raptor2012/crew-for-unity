@@ -108,12 +108,12 @@ namespace Crew
                 gids.Clear(); homes.Clear(); known.Clear(); thrown.Clear(); parts.Clear(); lasting = null;
             }
             if (state == PlayModeStateChange.ExitingEditMode)
-                s.start = Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include, FindObjectsSortMode.None).Select(g => g.GetInstanceID()).ToList();
+                s.start = Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include, FindObjectsSortMode.None).Select(g => g.CrewId()).ToList();
             if (state == PlayModeStateChange.EnteredPlayMode)
             {
                 started = true;
                 known.UnionWith(s.start);
-                Learn(Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(g => known.Contains(g.GetInstanceID())).ToArray());
+                Learn(Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(g => known.Contains(g.CrewId())).ToArray());
                 Watch();
             }
             if (state == PlayModeStateChange.ExitingPlayMode)
@@ -140,7 +140,7 @@ namespace Crew
             GlobalObjectId.GetGlobalObjectIdsSlow(all, ids);
             for (var i = 0; i < all.Length; i++)
             {
-                var id = all[i].GetInstanceID();
+                var id = all[i].CrewId();
                 known.Add(id);
                 if (all[i].scene.path != "DontDestroyOnLoad") { gids[id] = Valid(ids[i]); homes[id] = all[i].scene.path; }
             }
@@ -152,10 +152,10 @@ namespace Crew
         static void OnScene(Scene scene, LoadSceneMode mode)
         {
             if (!started || !EditorApplication.isPlaying || !scene.IsValid()) return;
-            Learn(Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(g => g.scene == scene && !s.madeIds.ContainsKey(g.GetInstanceID())).ToArray());
+            Learn(Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(g => g.scene == scene && !s.madeIds.ContainsKey(g.CrewId())).ToArray());
             if (s.keeps.Count == 0) return;
             remade.Clear(); there.Clear();
-            foreach (var m in s.madeIds) if (EditorUtility.InstanceIDToObject(m.Key) is GameObject g && g != null) remade[m.Value] = g;
+            foreach (var m in s.madeIds) if (CrewIds.ToObject(m.Key) is GameObject g && g != null) remade[m.Value] = g;
             var alive = new HashSet<int>(remade.Keys);
             Busy = true;
             try { Apply(s.keeps.Where(k => SceneOf(k) == scene.path && !(k.at != null && alive.Contains(k.at.made))).ToList(), new List<string>()); }
@@ -186,7 +186,7 @@ namespace Crew
         static Ref RefOf(int id, string path)
         {
             if (id == 0) return null;
-            var go = EditorUtility.InstanceIDToObject(id) as GameObject;
+            var go = CrewIds.ToObject(id) as GameObject;
             if (!homes.TryGetValue(id, out var home)) home = go == null ? null : go.scene.path;
             if (s.madeIds.TryGetValue(id, out var n)) return new Ref { made = n, id = id, path = path };
             if (!gids.TryGetValue(id, out var gid))
@@ -196,7 +196,7 @@ namespace Crew
             return new Ref { gid = gid, id = id, path = path, scene = home };
         }
 
-        static Ref RefOf(GameObject go) => go == null ? null : RefOf(go.GetInstanceID(), State.PathOf(go));
+        static Ref RefOf(GameObject go) => go == null ? null : RefOf(go.CrewId(), State.PathOf(go));
 
         static void Add(Keep k)
         {
@@ -228,7 +228,7 @@ namespace Crew
         /// The game made this itself, so there is nothing to change once it stops.
         static bool Spawned(GameObject go)
         {
-            for (var t = go.transform; t != null; t = t.parent) if (!known.Contains(t.gameObject.GetInstanceID()) && !s.madeIds.ContainsKey(t.gameObject.GetInstanceID())) return true;
+            for (var t = go.transform; t != null; t = t.parent) if (!known.Contains(t.gameObject.CrewId()) && !s.madeIds.ContainsKey(t.gameObject.CrewId())) return true;
             return false;
         }
 
@@ -256,7 +256,7 @@ namespace Crew
             var made = after.nodes.Values.Where(a => !before.nodes.ContainsKey(a.id)).ToList();
             Number(made.Select(a => a.id));
             foreach (var a in made)
-                if (EditorUtility.InstanceIDToObject(a.id) is GameObject go)
+                if (CrewIds.ToObject(a.id) is GameObject go)
                 {
                     if (Spawned(go)) brief.Add(a.name);
                     else Add(Created(go, agent));
@@ -279,7 +279,7 @@ namespace Crew
                 }
                 Ref at = null;
                 Ref At() => at ??= RefOf(b.id, before.PathOf(b));
-                if (a.parent != b.parent && a.parent != 0 && EditorUtility.InstanceIDToObject(a.parent) is GameObject under && Spawned(under)) brief.Add(b.name);
+                if (a.parent != b.parent && a.parent != 0 && CrewIds.ToObject(a.parent) is GameObject under && Spawned(under)) brief.Add(b.name);
                 else if (a.parent != b.parent) Add(new Keep { kind = "parent", agent = agent, at = At(), parent = a.parent == 0 ? null : RefOf(a.parent, null) });
                 var set = new Keep { kind = "set", agent = agent };
                 if (a.name != b.name) set.name = a.name;
@@ -303,7 +303,7 @@ namespace Crew
                     else
                     {
                         var d = m.json == c.json ? null : Difference(JObject.Parse(c.json), JObject.Parse(m.json));
-                        var links = Shadow.Relinked(c, m).Select(l => LinkTo(l.path, EditorUtility.InstanceIDToObject(l.id))).Where(l => l != null).ToList();
+                        var links = Shadow.Relinked(c, m).Select(l => LinkTo(l.path, CrewIds.ToObject(l.id))).Where(l => l != null).ToList();
                         if (d != null || links.Count > 0) Add(new Keep { kind = "part", agent = agent, at = At(), parts = new List<Part> { new Part { type = c.full, nth = nth, json = (d ?? new JObject()).ToString(Formatting.None), links = links } } });
                     }
                 }
@@ -311,7 +311,7 @@ namespace Crew
                 {
                     var c = a.comps[i];
                     if (b.comps.Count > i && b.comps[i].id == c.id || b.comps.Exists(x => x.id == c.id)) continue;
-                    if (EditorUtility.InstanceIDToObject(c.id) is Component comp) Add(new Keep { kind = "added", agent = agent, at = At(), parts = new List<Part> { PartOf(comp, a.comps.Take(i).Count(x => x.full == c.full)) } });
+                    if (CrewIds.ToObject(c.id) is Component comp) Add(new Keep { kind = "added", agent = agent, at = At(), parts = new List<Part> { PartOf(comp, a.comps.Take(i).Count(x => x.full == c.full)) } });
                 }
             }
 
@@ -320,7 +320,7 @@ namespace Crew
                 var a = after.settings.Find(x => x.id == b.id);
                 if (a == null || Shadow.Same(a, b)) continue;
                 AddSettings(b.type, a.json == b.json ? null : Difference(JObject.Parse(b.json), JObject.Parse(a.json)),
-                    Shadow.Relinked(b, a).Select(l => LinkTo(l.path, EditorUtility.InstanceIDToObject(l.id))).Where(l => l != null).ToList(), agent);
+                    Shadow.Relinked(b, a).Select(l => LinkTo(l.path, CrewIds.ToObject(l.id))).Where(l => l != null).ToList(), agent);
             }
 
             foreach (var m in before.EditedMaterials())
@@ -329,7 +329,7 @@ namespace Crew
                 if (EditorUtility.IsPersistent(m)) continue;
                 foreach (var n in after.nodes.Values)
                 {
-                    if (!(EditorUtility.InstanceIDToObject(n.id) is GameObject go) || go == null || !go.TryGetComponent<Renderer>(out var r) || Spawned(go)) continue;
+                    if (!(CrewIds.ToObject(n.id) is GameObject go) || go == null || !go.TryGetComponent<Renderer>(out var r) || Spawned(go)) continue;
                     var slot = Array.IndexOf(r.sharedMaterials, m);
                     if (slot < 0) continue;
                     Add(new Keep { kind = "part", agent = agent, at = RefOf(go), slot = slot, parts = new List<Part> { new Part { type = "material", json = EditorJsonUtility.ToJson(m) } } });
@@ -376,7 +376,7 @@ namespace Crew
             if (EditorUtility.IsPersistent(target)) return null;
             var go = target as GameObject;
             if (go == null && target is Component c) go = c.gameObject;
-            if (go == null) { held.Add(target); return new Link { path = path, id = target.GetInstanceID() }; }
+            if (go == null) { held.Add(target); return new Link { path = path, id = target.CrewId() }; }
             var link = new Link { path = path, to = RefOf(go) };
             if (target is Component part) { link.type = part.GetType().FullName; link.nth = go.GetComponents(part.GetType()).Where(x => x.GetType() == part.GetType()).TakeWhile(x => x != part).Count(); }
             return link;
@@ -459,7 +459,7 @@ namespace Crew
                     Add(new Keep { kind = "part", agent = State.You, at = set.at, parts = new List<Part> { new Part { type = target.GetType().FullName, nth = same.IndexOf((Component)target), json = new JObject { [all.Properties().First().Name] = one }.ToString(Formatting.None), links = links } } });
                 }
                 var doing = (target is Transform ? "moved " : "edited ") + go.name;
-                var mine = State.ClaimOn(go.GetInstanceID());
+                var mine = State.ClaimOn(go.CrewId());
                 if (mine == null || mine.agent != State.You || mine.doing != doing || State.Now - mine.touched > 1) State.HumanTook(go, doing);
             }
             return mods;
@@ -473,23 +473,23 @@ namespace Crew
                 if (stream.GetEventType(i) == ObjectChangeKind.CreateGameObjectHierarchy)
                 {
                     stream.GetCreateGameObjectHierarchyEvent(i, out var made);
-                    if (!(EditorUtility.InstanceIDToObject(made.instanceId) is GameObject go) || !Selection.Contains(go) || s.madeIds.ContainsKey(made.instanceId)) continue;
+                    if (!(CrewIds.ToObject(made.CrewInstanceId()) is GameObject go) || !Selection.Contains(go) || s.madeIds.ContainsKey(made.CrewInstanceId())) continue;
                     var all = go.GetComponentsInChildren<Transform>(true).Select(t => t.gameObject).ToList();
                     if (go.transform.parent != null && Spawned(go.transform.parent.gameObject)) continue;
-                    Number(all.Select(g => g.GetInstanceID()));
+                    Number(all.Select(g => g.CrewId()));
                     foreach (var g in all) Add(Created(g, State.You));
                     State.HumanTook(go, "created " + go.name);
                 }
                 else if (stream.GetEventType(i) == ObjectChangeKind.DestroyGameObjectHierarchy)
                 {
                     stream.GetDestroyGameObjectHierarchyEvent(i, out var gone);
-                    if (!known.Contains(gone.instanceId) && !s.madeIds.ContainsKey(gone.instanceId)) continue;
-                    Add(new Keep { kind = "deleted", agent = State.You, at = RefOf(gone.instanceId, null) });
+                    if (!known.Contains(gone.CrewInstanceId()) && !s.madeIds.ContainsKey(gone.CrewInstanceId())) continue;
+                    Add(new Keep { kind = "deleted", agent = State.You, at = RefOf(gone.CrewInstanceId(), null) });
                 }
                 else if (stream.GetEventType(i) == ObjectChangeKind.ChangeGameObjectParent)
                 {
                     stream.GetChangeGameObjectParentEvent(i, out var moved);
-                    if (!(EditorUtility.InstanceIDToObject(moved.instanceId) is GameObject go) || !Selection.Contains(go) || Spawned(go)) continue;
+                    if (!(CrewIds.ToObject(moved.CrewInstanceId()) is GameObject go) || !Selection.Contains(go) || Spawned(go)) continue;
                     var t = go.transform;
                     Add(new Keep { kind = "parent", agent = State.You, at = RefOf(go), parent = t.parent == null ? null : RefOf(t.parent.gameObject) });
                     Add(new Keep { kind = "set", agent = State.You, at = RefOf(go), pos = F(t.localPosition), rot = F(t.localRotation), scale = F(t.localScale), rect = F(t as RectTransform) });
@@ -498,13 +498,13 @@ namespace Crew
                 else if (stream.GetEventType(i) == ObjectChangeKind.ChangeGameObjectStructure)
                 {
                     stream.GetChangeGameObjectStructureEvent(i, out var changed);
-                    if (!(EditorUtility.InstanceIDToObject(changed.instanceId) is GameObject go) || !parts.TryGetValue(changed.instanceId, out var was) || Spawned(go)) continue;
+                    if (!(CrewIds.ToObject(changed.CrewInstanceId()) is GameObject go) || !parts.TryGetValue(changed.CrewInstanceId(), out var was) || Spawned(go)) continue;
                     var now = Parts(go);
                     for (var j = 0; j < was.Count; j++)
                         if (!now.Exists(x => x.id == was[j].id)) Add(new Keep { kind = "removed", agent = State.You, at = RefOf(go), parts = new List<Part> { new Part { type = was[j].type, nth = was.Take(j).Count(x => x.type == was[j].type) } } });
                     for (var j = 0; j < now.Count; j++)
-                        if (!was.Exists(x => x.id == now[j].id) && EditorUtility.InstanceIDToObject(now[j].id) is Component c) Add(new Keep { kind = "added", agent = State.You, at = RefOf(go), parts = new List<Part> { PartOf(c, now.Take(j).Count(x => x.type == now[j].type)) } });
-                    parts[changed.instanceId] = now;
+                        if (!was.Exists(x => x.id == now[j].id) && CrewIds.ToObject(now[j].id) is Component c) Add(new Keep { kind = "added", agent = State.You, at = RefOf(go), parts = new List<Part> { PartOf(c, now.Take(j).Count(x => x.type == now[j].type)) } });
+                    parts[changed.CrewInstanceId()] = now;
                     State.HumanTook(go, "edited " + go.name);
                 }
             }
@@ -513,13 +513,13 @@ namespace Crew
         // What the selected objects are made of, to tell what the person adds to them or takes off.
         static readonly Dictionary<int, List<(int id, string type)>> parts = new Dictionary<int, List<(int, string)>>();
 
-        static List<(int id, string type)> Parts(GameObject go) => go.GetComponents<Component>().Where(c => c != null && !(c is Transform)).Select(c => (c.GetInstanceID(), c.GetType().FullName)).ToList();
+        static List<(int id, string type)> Parts(GameObject go) => go.GetComponents<Component>().Where(c => c != null && !(c is Transform)).Select(c => (c.CrewId(), c.GetType().FullName)).ToList();
 
         static void Watch()
         {
             if (!EditorApplication.isPlaying) return;
             parts.Clear();
-            foreach (var go in Selection.gameObjects.Where(g => g.scene.IsValid()).Take(50)) parts[go.GetInstanceID()] = Parts(go);
+            foreach (var go in Selection.gameObjects.Where(g => g.scene.IsValid()).Take(50)) parts[go.CrewId()] = Parts(go);
         }
 
         // ---- putting it in the scene
@@ -543,7 +543,7 @@ namespace Crew
         static GameObject Look(Ref r)
         {
             if (r.gid != null && GlobalObjectId.TryParse(r.gid, out var gid) && GlobalObjectId.GlobalObjectIdentifierToObjectSlow(gid) is GameObject found && found != null) return found;
-            var byId = EditorUtility.InstanceIDToObject(r.id) as GameObject;
+            var byId = CrewIds.ToObject(r.id) as GameObject;
             if (byId != null && byId.scene.IsValid() && (r.path == null || State.PathOf(byId) == r.path)) return byId;
             // Last resort: the only thing of that name in that place.
             var scene = SceneManager.GetSceneByPath(r.scene ?? "");
@@ -573,7 +573,7 @@ namespace Crew
 
         static Object Target(Link l)
         {
-            if (l.to == null) return l.id == 0 ? null : EditorUtility.InstanceIDToObject(l.id);
+            if (l.to == null) return l.id == 0 ? null : CrewIds.ToObject(l.id);
             var go = Resolve(l.to);
             if (go == null || l.type == null) return go;
             return TypeOf(l.type) is Type t ? Find(go, t, l.nth) : null;
@@ -657,13 +657,13 @@ namespace Crew
                 }
                 if (edit) fresh.Add(go);
                 remade[k.at.made] = go;
-                if (!edit) s.madeIds[go.GetInstanceID()] = k.at.made;
+                if (!edit) s.madeIds[go.CrewId()] = k.at.made;
                 // Asleep until every part is in, so scripts that run in edit mode don't see half of it.
                 go.SetActive(false);
                 Set(go, k, false);
                 foreach (var p in k.parts) Put(go, p, k.agent, again);
                 go.SetActive(k.active ?? true);
-                if (edit && k.agent != State.You) { State.Made(go.GetInstanceID(), k.agent); if (State.Find(k.agent) != null && (k.parent == null || k.parent.made == 0)) State.TryClaim(k.agent, go, false, "built in Play Mode"); }
+                if (edit && k.agent != State.You) { State.Made(go.CrewId(), k.agent); if (State.Find(k.agent) != null && (k.parent == null || k.parent.made == 0)) State.TryClaim(k.agent, go, false, "built in Play Mode"); }
                 return true;
             }
 
@@ -748,8 +748,8 @@ namespace Crew
             if (type == null)
             {
                 // Its links have to be worked out now, while we still know what was made in the game.
-                if (p.links != null) p.links = p.links.Select(l => new Link { path = l.path, id = Target(l) is Object o && o != null ? o.GetInstanceID() : 0 }).ToList();
-                s.later.Add(new Keep { kind = "added", agent = agent, at = new Ref { id = go.GetInstanceID() }, parts = new List<Part> { p } });
+                if (p.links != null) p.links = p.links.Select(l => new Link { path = l.path, id = Target(l) is Object o && o != null ? o.CrewId() : 0 }).ToList();
+                s.later.Add(new Keep { kind = "added", agent = agent, at = new Ref { id = go.CrewId() }, parts = new List<Part> { p } });
                 return;
             }
             var c = Find(go, type, p.nth);
@@ -773,7 +773,7 @@ namespace Crew
             s.later = new List<Keep>();
             foreach (var k in waiting)
             {
-                if (!(EditorUtility.InstanceIDToObject(k.at.id) is GameObject go) || go == null) continue;
+                if (!(CrewIds.ToObject(k.at.id) is GameObject go) || go == null) continue;
                 if (TypeOf(k.parts[0].type) == null) { s.later.Add(k); continue; }
                 Put(go, k.parts[0], k.agent, new List<(Object, List<Link>)>());
                 EditorSceneManager.MarkSceneDirty(go.scene);

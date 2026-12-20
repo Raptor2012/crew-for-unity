@@ -23,7 +23,7 @@ namespace Crew
         {
             if (Application.isBatchMode) return;
             EditorApplication.update += Tick;
-            EditorApplication.hierarchyWindowItemOnGUI += OnHierarchy;
+            CrewIds.HookHierarchy(OnHierarchy);
             EditorApplication.projectWindowItemOnGUI += OnProject;
             SceneView.duringSceneGui += OnScene;
             Editor.finishedDefaultHeaderGUI += OnHeader;
@@ -300,19 +300,19 @@ namespace Crew
                 {
                     case ObjectChangeKind.ChangeGameObjectOrComponentProperties:
                         stream.GetChangeGameObjectOrComponentPropertiesEvent(i, out var p);
-                        Took(p.instanceId, null);
+                        Took(p.CrewInstanceId(), null);
                         break;
                     case ObjectChangeKind.ChangeGameObjectParent:
                         stream.GetChangeGameObjectParentEvent(i, out var parent);
-                        Took(parent.instanceId, "reparented");
+                        Took(parent.CrewInstanceId(), "reparented");
                         break;
                     case ObjectChangeKind.ChangeGameObjectStructure:
                         stream.GetChangeGameObjectStructureEvent(i, out var st);
-                        Took(st.instanceId, "changed components on");
+                        Took(st.CrewInstanceId(), "changed components on");
                         break;
                     case ObjectChangeKind.CreateGameObjectHierarchy:
                         stream.GetCreateGameObjectHierarchyEvent(i, out var made);
-                        Took(made.instanceId, "created");
+                        Took(made.CrewInstanceId(), "created");
                         break;
                 }
             }
@@ -320,7 +320,7 @@ namespace Crew
 
         static void Took(int id, string verb)
         {
-            var o = EditorUtility.InstanceIDToObject(id);
+            var o = CrewIds.ToObject(id);
             var go = o as GameObject;
             if (go == null && o is Component comp) go = comp.gameObject;
             if (go == null || !go.scene.IsValid()) return;
@@ -329,7 +329,7 @@ namespace Crew
             for (var t = go.transform; t != null && !selected; t = t.parent) selected = Selection.Contains(t.gameObject);
             if (!selected) return;
             var doing = $"{verb ?? (o is Transform ? "moved" : "edited")} {go.name}";
-            var c = State.ClaimOn(go.GetInstanceID());
+            var c = State.ClaimOn(go.CrewId());
             if (c != null && c.agent == State.You && c.doing == doing && State.Now - c.touched < 1) return;
             State.HumanTook(go, doing);
         }

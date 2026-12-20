@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Works on Unity 6.7. 6.7 made the InstanceID APIs compile errors, so Crew now goes through `CrewIds`, which uses EntityId there and keeps the old calls on earlier versions. Agent code can use `Crew.CrewIds.ToObject(id)` with the ids Crew reports.
+- `run` works again on Unity 6.7, which moved the C# compiler into `DotNetSdk`. Before, every `run` failed to start the compiler.
+- The tests read `unity command script eval --result-only` from both older and newer `unity` CLIs.
 - New icon: one large square for the lead and four small ones for its agents.
 
 ## 0.4.1

@@ -232,7 +232,7 @@ namespace Crew
 
         static void Select(Claim c)
         {
-            var o = c.path != null ? AssetDatabase.LoadMainAssetAtPath(c.path) : EditorUtility.InstanceIDToObject(c.obj);
+            var o = c.path != null ? AssetDatabase.LoadMainAssetAtPath(c.path) : CrewIds.ToObject(c.obj);
             if (o == null) return;
             EditorGUIUtility.PingObject(o);
             if (o is GameObject go && go.scene.IsValid() && SceneView.lastActiveSceneView != null) SceneView.lastActiveSceneView.Frame(Tools.BoundsOf(go), false);
