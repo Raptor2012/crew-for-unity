@@ -93,7 +93,8 @@ namespace Crew
             Application.logMessageReceived += OnLog;
             SceneManager.sceneLoaded += OnScene;
             Selection.selectionChanged += Watch;
-            if (s.later.Count > 0) EditorApplication.delayCall += Later;
+            // Not delayCall: if anything else in the Editor throws in there, Unity drops every call after it.
+            if (s.later.Count > 0) EditorApplication.update += Later;
         }
 
         static void Save() => SessionState.SetString("Crew.Live", JsonConvert.SerializeObject(s));
@@ -768,6 +769,7 @@ namespace Crew
         /// Adds scripts that were written during the game, now that they have compiled for real.
         static void Later()
         {
+            EditorApplication.update -= Later;
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
             var waiting = s.later;
             s.later = new List<Keep>();
