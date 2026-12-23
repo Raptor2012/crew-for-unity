@@ -8,6 +8,7 @@
 - Works on Unity 6.7. 6.7 made the InstanceID APIs compile errors, so Crew now goes through `CrewIds`, which uses EntityId there and keeps the old calls on earlier versions. Agent code can use `Crew.CrewIds.ToObject(id)` with the ids Crew reports.
 - `run` works again on Unity 6.7, which moved the C# compiler into `DotNetSdk`. Before, every `run` failed to start the compiler.
 - The tests read `unity command script eval --result-only` from both older and newer `unity` CLIs.
+- A script an agent wrote and added while the game ran could be missing after Stop, if something else in the Editor threw an error at the wrong moment. It now always comes back.
 
 ## 0.4.2
 

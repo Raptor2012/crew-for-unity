@@ -164,7 +164,7 @@ try {
 human(`UnityEngine.GameObject.Find("Crew live/Two").GetComponent<UnityEngine.Light>().range = 77; new UnityEngine.GameObject("Spawned").transform.SetParent(UnityEngine.GameObject.Find("Crew live").transform); return 1;`);
 
 r = await B.tool('stop');
-check("one agent can't stop the game under another", /Alpha is working/.test(r.error ?? ''), r);
+check("one agent can't stop the game under another", /Alpha( \d+)? is working/.test(r.error ?? ''), r);
 await B.tool('leave'); B.id = null;
 r = await A.tool('stop');
 check('the last one can', r.playing === false, r);
