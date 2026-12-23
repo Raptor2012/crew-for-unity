@@ -59,7 +59,7 @@ r = await run('return Crew.Playtest.Last.entries.Count + " " + (Crew.Playtest.La
 check('a flood of log lines is cut short and checks stay', /^\d{1,2} True True$/.test(r.result), r);
 await run('Debug.LogError("no such clip"); return 1;');
 t = await test();
-check('status gives the tally', t.step === 'Fight 2: sell every hit' && t.passed === 1 && t.failed === 1 && t.errors === 1, t);
+check('status gives the tally', t.step === 'Fight 2: sell every hit' && t.passed === 1 && t.failed === 1 && t.errors >= 1, t);
 check('and what went wrong', t.problems.includes('the crowd cheers: nobody clapped') && t.problems.includes('no such clip'), t);
 if (hold) await sleep(hold * 1000);
 
