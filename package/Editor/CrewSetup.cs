@@ -139,6 +139,40 @@ namespace Crew
             catch (System.Exception e) { Debug.LogWarning("Crew couldn't copy its agent server: " + e.Message); }
         }
 
+        // What an agent opening this project later needs to know. Only written when someone presses the button.
+        const string NoteMark = "<!-- crew-for-unity -->";
+        static readonly string[] noteFiles = { "AGENTS.md", "CLAUDE.md" };
+        static readonly string note = NoteMark + @"
+## Unity Editor
+
+This project uses [Crew](https://github.com/Raptor2012/crew-for-unity) so that several AI agents and people can work in one open Unity Editor.
+
+- Change scenes, assets and scripts through the `crew` MCP tools, so your edits don't collide with someone else's.
+- Give each agent or subagent its own job title in `name`, such as Lighting Artist.
+- Without MCP, use a shell in this folder: `node Library/Crew/crew.mjs help`. Unity has to be open.
+".Replace("\r\n", "\n");
+        static bool? noted;
+
+        static bool HasNote(string file) => File.Exists(file) && File.ReadAllText(file).Contains(NoteMark);
+
+        /// Adds a short section about Crew to the end of AGENTS.md and CLAUDE.md, and leaves the rest
+        /// of each file as it is. Does nothing to a file that has it. Returns what went wrong, or null.
+        public static string AddNotes(string folder = "")
+        {
+            noted = null;
+            foreach (var name in noteFiles)
+                try
+                {
+                    var file = Path.Combine(folder, name);
+                    if (HasNote(file)) continue;
+                    var before = File.Exists(file) ? File.ReadAllText(file) : "";
+                    var text = (before == "" ? "" : before.EndsWith("\n") ? "\n" : "\n\n") + note;
+                    File.AppendAllText(file, before.Contains("\r\n") ? text.Replace("\n", "\r\n") : text);
+                }
+                catch (System.Exception e) { return $"Couldn't write {name}: {e.Message}"; }
+            return null;
+        }
+
         static JObject Entry(string script) => new JObject { ["command"] = "node", ["args"] = new JArray(script) };
 
         /// Connects an app by name, as the buttons do. Returns what went wrong, or null.
@@ -169,6 +203,17 @@ namespace Crew
                         GUIUtility.ExitGUI();
                     }
             }
+            if (noted == null)
+                try { noted = System.Array.TrueForAll(noteFiles, HasNote); }
+                catch { noted = false; }
+            using (new EditorGUI.DisabledScope(noted.Value))
+                if (GUILayout.Button(new GUIContent(noted.Value ? "AGENTS.md and CLAUDE.md mention Crew" : "Add Crew to AGENTS.md and CLAUDE.md",
+                    "Adds a short section to both files, so agents that open this project later, and your teammates' agents, know to use Crew.")))
+                {
+                    var error = AddNotes();
+                    if (error != null) EditorUtility.DisplayDialog("Crew", error, "OK");
+                    GUIUtility.ExitGUI();
+                }
             if (GUILayout.Button("Copy config for any other agent"))
                 EditorGUIUtility.systemCopyBuffer = new JObject { ["mcpServers"] = new JObject { ["crew"] = Entry(Path.GetFullPath(Server).Replace('\\', '/')) } }.ToString(Formatting.Indented);
         }

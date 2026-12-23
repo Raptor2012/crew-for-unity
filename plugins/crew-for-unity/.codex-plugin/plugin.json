@@ -1,0 +1,31 @@
+{
+  "name": "crew-for-unity",
+  "version": "0.4.2",
+  "description": "Run several AI agents or subagents in one open Unity Editor without them overwriting each other.",
+  "author": {
+    "name": "Sanket Das",
+    "url": "https://github.com/Raptor2012"
+  },
+  "homepage": "https://github.com/Raptor2012/crew-for-unity",
+  "repository": "https://github.com/Raptor2012/crew-for-unity",
+  "license": "MIT",
+  "keywords": [
+    "unity",
+    "unity-mcp",
+    "multi-agent",
+    "subagents",
+    "game-development"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Crew for Unity",
+    "shortDescription": "Several AI agents in one Unity Editor",
+    "longDescription": "Teaches your agent to set up Crew and split Unity work between several agents in one open Editor. Needs the free Crew package in the Unity project.",
+    "developerName": "Sanket Das",
+    "category": "Developer Tools",
+    "websiteURL": "https://github.com/Raptor2012/crew-for-unity",
+    "defaultPrompt": [
+      "Use Crew to build this scene with three subagents."
+    ]
+  }
+}

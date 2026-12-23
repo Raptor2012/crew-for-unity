@@ -1,0 +1,11 @@
+{
+  "name": "crew-for-unity",
+  "displayName": "Crew for Unity",
+  "version": "0.4.2",
+  "description": "Run several AI agents or subagents in one open Unity Editor without them overwriting each other.",
+  "author": { "name": "Sanket Das", "url": "https://github.com/Raptor2012" },
+  "homepage": "https://github.com/Raptor2012/crew-for-unity",
+  "repository": "https://github.com/Raptor2012/crew-for-unity",
+  "license": "MIT",
+  "keywords": ["unity", "unity-mcp", "multi-agent", "subagents", "game-development"]
+}

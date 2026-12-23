@@ -2,7 +2,7 @@
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/raptor2012-crew-for-unity-wunekm?v=2aef1628707ec98dde84c89a8544cd4f)](https://m8ven.ai/mcp/raptor2012-crew-for-unity-wunekm?s=readme)
 
-Several AI agents can build in one Unity Editor at once. Crew puts each agent's name on what it is editing, and a panel shows what each one is doing. Press Play and they keep working in the running game. Press Stop, and what they built stays.
+**Crew is a Unity MCP server for running several AI agents in one Unity Editor at once.** It puts each agent's name on what it is editing, stops agents overwriting each other, and shows what each one is doing. Press Play and they keep working in the running game. Press Stop, and what they built stays.
 
 **Works with any AI agent** that speaks [MCP](https://modelcontextprotocol.io). Claude Code, Codex, Antigravity and Unity AI connect in one click. Use one, or mix several in the same Editor.
 
@@ -15,6 +15,14 @@ https://github.com/user-attachments/assets/dda11d53-19c9-453a-a787-af8016ea01e0
 **23% less time.** A lead and four agents built the same car with Crew and with Unity's own MCP server, three times each. Crew averaged 212 seconds against 277, and was faster every time. Its agents run C# in memory inside the Editor, and one call returns the camera view.
 
 The Unity footage in the film is real and sped up. The agents built from a written design brief, and the prompt box is drawn. [Details](docs/benchmark.md#the-film).
+
+## When to use it
+
+- You want several agents or subagents to build one scene at the same time.
+- You have more than one agent app open on the same Unity project, such as Claude Code and Codex.
+- You want agents to change the game while you play it, and to keep the result.
+
+For one agent with a large set of ready-made tools, for builds and profiling, or for Unity versions before Unity 6, another tool may suit you better. [How Crew compares](docs/comparison.md) covers CoplayDev, AnkleBreaker, IvanMurzak, Unity's own CLI, WorktreeBroker and separate worktrees.
 
 ## Install
 
@@ -39,9 +47,25 @@ You need Unity 6 (6000.0 or newer), [Node.js](https://nodejs.org) 18 or newer, a
 
    > Use crew. Make it a warm sunset with light fog.
 
+4. Optional: press **Add Crew to AGENTS.md and CLAUDE.md**. It adds a short section to both files, so agents that open the project later know to use Crew.
+
 If your app can start subagents, ask it to split up the work. You can also open separate agent sessions in the same project. Each agent joins Crew under its own job title.
 
 > Use crew. Start three subagents, Layout, Lighting and Props, and build a small cafe at the origin.
+
+### Plugin for Claude Code and Codex
+
+The plugin holds one skill. It teaches your agent to set Crew up, split work between subagents and avoid clashes. It doesn't install anything by itself, and you still need the Unity package above.
+
+```sh
+claude plugin marketplace add Raptor2012/crew-for-unity
+claude plugin install crew-for-unity@crew
+```
+
+```sh
+codex plugin marketplace add Raptor2012/crew-for-unity
+codex plugin add crew-for-unity@crew
+```
 
 ### Unity AI
 
@@ -121,7 +145,7 @@ Agents run any C# they like in your Editor, with your permissions, so only conne
 - In a running game, changes to objects the game itself spawned aren't kept.
 - Your edits are noticed when the object you change is selected. Asset edits you make aren't locked yet.
 - No undo per agent. Ctrl+Z is Unity's own, and can undo an agent's work.
-- Tested on Windows with Unity 6000.0.59f2, in URP and HDRP, and more lightly on 6000.3.14f1. macOS and Linux are untested.
+- Tested on Windows with Unity 6000.0.59f2, in URP and HDRP, and more lightly on 6000.3.14f1. The Unity package is untested on macOS and Linux. The server that agents run is checked on Windows, macOS and Linux on every change. If you try the package there, [say how it went](https://github.com/Raptor2012/crew-for-unity/issues).
 
 ## Develop
 

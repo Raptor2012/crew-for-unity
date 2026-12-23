@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.2
 
+- **Window > Crew** can add a short section about Crew to `AGENTS.md` and `CLAUDE.md`, so agents that open the project later know to use it. It only does so when you press the button.
+- Crew has a plugin for Claude Code and Codex, with a skill for setting up and running several agents in one Editor.
+- Crew is packaged for the MCP Registry.
 - New icon: one large square for the lead and four small ones for its agents.
 
 ## 0.4.1
