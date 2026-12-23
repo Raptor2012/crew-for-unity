@@ -44,7 +44,7 @@ namespace Crew
             try
             {
                 var root = Create(job.args);
-                var id = root.GetInstanceID();
+                var id = root.CrewId();
                 try
                 {
                     if (State.TryClaim(agent.id, root, false, label, created: true) is Claim other)

@@ -28,9 +28,11 @@ class Client {
   async close() { this.p.stdin.end(); await new Promise((r) => this.p.on('exit', r)); }
 }
 
+// `--result-only` prints {success, result} on older unity CLIs and the bare value on newer ones.
+const evalOut = (out) => { const v = JSON.parse(out); return v !== null && typeof v === 'object' && 'result' in v ? v : { success: true, result: v }; };
 const F = (n) => `GameObject.Find("Crew test/${n}")`;
 // An old saved fixture makes GameObject.Find resolve the wrong hierarchy.
-const preflight = JSON.parse(execFileSync('unity', ['command', 'script', 'eval',
+const preflight = evalOut(execFileSync('unity', ['command', 'script', 'eval',
   'return !Application.isPlaying && Crew.State.AgentCount == 0 && Crew.State.Claims.Count == 0 && !System.IO.Directory.Exists("Assets/CrewTest") && !UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects().Any(g => new[]{"Crew test","Crew grid test","Crew ring test","Crew reload test"}.Contains(g.name));',
   '--project-path', project, '--result-only'], { encoding: 'utf8' }));
 if (preflight.result !== true) throw new Error('Use a clean Edit Mode scene without agents, claims, Crew test fixtures or Assets/CrewTest.');
@@ -83,7 +85,7 @@ await A.tool('release');
 check('claims', (await A.tool('claim', { targets: ['Crew test/One'] })).claimed.length === 1);
 check('a claim someone else holds is refused', (await B.tool('claim', { targets: ['Crew test/One'] })).refused.length === 1);
 
-const state = async () => (await A.run(`var o = ${F('One')}; return o == null ? "gone" : o.transform.parent.name + o.transform.localPosition + o.transform.localEulerAngles + o.GetComponent<Light>().intensity + o.activeSelf + o.transform.childCount + o.GetComponents<Component>().Length + o.transform.parent.position + o.GetComponent<Renderer>().sharedMaterial.GetInstanceID();`)).result;
+const state = async () => (await A.run(`var o = ${F('One')}; return o == null ? "gone" : o.transform.parent.name + o.transform.localPosition + o.transform.localEulerAngles + o.GetComponent<Light>().intensity + o.activeSelf + o.transform.childCount + o.GetComponents<Component>().Length + o.transform.parent.position + Crew.CrewIds.CrewId(o.GetComponent<Renderer>().sharedMaterial);`)).result;
 const start = await state();
 const blocked = async (name, code) => {
   const x = await B.run(code);
@@ -171,7 +173,7 @@ check('the new script works and ids survived the reload', r.result === 1, r);
 st = await A.tool('status');
 check('claims survived the reload', st.claims.some((c) => c.what === 'Crew test/One' && c.by === 'alpha'), st);
 if (deferred.result?.count === 2) {
-  const resolved = await A.run('var root = GameObject.Find("Crew reload test"); return Crew.State.Claims.Any(c => c.obj == root.GetInstanceID() && c.agent == "alpha" && !string.IsNullOrEmpty(c.gid));');
+  const resolved = await A.run('var root = GameObject.Find("Crew reload test"); return Crew.State.Claims.Any(c => c.obj == Crew.CrewIds.CrewId(root) && c.agent == "alpha" && !string.IsNullOrEmpty(c.gid));');
   check('new layout has a global ID after reload', resolved.result === true, resolved);
   const competing = await B.run('GameObject.Find("Crew reload test/Item00").transform.localPosition = Vector3.up;');
   check('another client still cannot move its children', /Conflict/.test(competing.error), competing);
@@ -224,7 +226,7 @@ check('and comes back when it calls', r.result === 7, r);
 await Promise.all(crowd.map((c) => c.close()));
 await B.tool('leave');
 // Unity 6 can leave a non-public destruction guard (64) on URP light data after Play Mode. Clear it only on these test fixtures.
-const cleanup = JSON.parse(execFileSync('unity', ['command', 'script', 'eval',
+const cleanup = evalOut(execFileSync('unity', ['command', 'script', 'eval',
   'var s = UnityEngine.SceneManagement.SceneManager.GetActiveScene(); var names = new[]{"Crew test","Crew grid test","Crew ring test","Crew reload test"}; foreach(var g in s.GetRootGameObjects().Where(g => names.Contains(g.name))) { foreach(var c in g.GetComponentsInChildren<UnityEngine.Component>(true)) if(c && (int)c.hideFlags == 64 && c.GetType().Name == "UniversalAdditionalLightData") c.hideFlags = UnityEngine.HideFlags.None; UnityEngine.Object.DestroyImmediate(g); } return !s.GetRootGameObjects().Any(g => names.Contains(g.name));',
   '--project-path', project, '--result-only'], { encoding: 'utf8' }));
 check('test objects were removed', cleanup.result === true, cleanup);

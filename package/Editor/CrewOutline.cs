@@ -86,7 +86,7 @@ namespace Crew
                     var a = State.Find(c.agent);
                     if (a == null || left <= 0) continue;
                     if (State.Now - c.touched > Lasts && (!c.pinned || a.Human)) continue;
-                    var go = EditorUtility.InstanceIDToObject(c.obj) as GameObject;
+                    var go = CrewIds.ToObject(c.obj) as GameObject;
                     if (go == null) continue;
                     if (!items.TryGetValue(c, out var item)) items[c] = item = new Item { claim = c, since = State.Now };
                     item.agent = a;
