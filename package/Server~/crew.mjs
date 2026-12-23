@@ -13,7 +13,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '0.4.2';
+const VERSION = '0.5.0';
 const argv = process.argv.slice(2);
 let project = process.env.CREW_PROJECT;
 const flag = argv.indexOf('--project');
@@ -224,7 +224,8 @@ const tools = [
     { agent, path: str('Such as Assets/Scripts/Door.cs'), content: str('The whole file.'), old: str('Text to replace. Must occur once.'), new: str('Its replacement.') }, ['agent', 'path']),
   tool('compile', 'Import changed files and compile. Waits for other agents who are mid-edit, then compiles once for everyone and returns the errors.', { agent }, ['agent']),
   tool('look', 'See the scene from your own camera, without moving the user\'s view.', { agent, target: str('Object to frame.'), from: vec('Camera position.'), to: vec('Point to look at.') }, ['agent']),
-  tool('play', 'Start the game (Play Mode). Everyone can keep working while it runs, so there is no need to stop it to make changes.', { agent }, ['agent']),
+  tool('play', 'Start the game (Play Mode). Everyone can keep working while it runs, so there is no need to stop it to make changes. When you test the game, pass goal, and report from your test code as it goes, because the user watches it live: Crew.Playtest.Step("Fight 2: sell every hit", 0.4f), Crew.Playtest.Show("health", hp) and Crew.Playtest.Check("the goon falls", goon.IsDown). status returns the result.',
+    { agent, goal: str('What you are testing, in a few words, such as "Can the hero beat three goons". Also works when the game is already running.') }, ['agent']),
   tool('stop', 'Stop the game. Only when the user wants that, or a script the game already had needs to compile.', { agent }, ['agent']),
   tool('leave', 'Give back everything and disconnect. Call it when you are done.', { agent }, ['agent']),
 ];

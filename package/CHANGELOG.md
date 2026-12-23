@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- When an agent plays the game to test it, you can see what it is doing. The Game view and **Window > Crew** show who is testing and for how long, what it runs, what the game logs, errors, and the buttons a virtual gamepad or keyboard presses.
+- Agents can add a goal with `play`, and steps, live values and checks from their test code with `Crew.Playtest`. The result stays in **Window > Crew** after Stop, and `status` returns it.
+- A game an agent starts keeps running while Unity is in the background, also when **Run In Background** is off in the project. Before, it stood still and the agent waited. The setting goes back when the game stops.
+
 ## 0.4.2
 
 - **Window > Crew** can add a short section about Crew to `AGENTS.md` and `CLAUDE.md`, so agents that open the project later know to use it. It only does so when you press the button.

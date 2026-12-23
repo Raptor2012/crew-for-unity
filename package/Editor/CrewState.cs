@@ -228,6 +228,7 @@ namespace Crew
             if (s.feed.Count > 200) s.feed.RemoveRange(200, s.feed.Count - 200);
             var a = Find(agent);
             if (a != null) { a.status = text; a.acted = Now; }
+            if (EditorApplication.isPlaying) Playtest.Did(agent, text);
             Version++;
         }
 

@@ -83,6 +83,24 @@ When you stop, Crew keeps what you and the agents changed and drops what the gam
 
 Your changes also survive the game restarting a level or loading another one. Changes to scripts the game was already using wait until you stop.
 
+## Watch an agent test the game
+
+When an agent starts the game and plays it to test something, the Game view and **Window > Crew** show the test as it happens:
+
+- who is testing, what for, and how long it has run
+- the sticks and buttons it presses, if it plays through a virtual gamepad or keyboard in the Input System
+- what it runs, what the game logs, and any errors
+
+Agents can add more from their test code. Crew tells them how.
+
+```csharp
+Crew.Playtest.Step("Fight 2: sell every hit", 0.4f);
+Crew.Playtest.Show("health", hp);
+Crew.Playtest.Check("the goon falls", goon.IsDown);
+```
+
+The result stays in **Window > Crew** after Stop. The panel in the Game view goes away with **Agents in Game view**. Crew can't see a test that runs in a second, hidden copy of Unity.
+
 ## Short edits
 
 Give each agent a job title such as Level Designer, Gameplay Engineer or Lighting Artist. When it already knows what to change, it can send `layout`, `run` or `build` with a `name` and optional `role` in the first call. Use `join` for the scene overview and script context.
@@ -132,7 +150,7 @@ Agents run C# through Unity's own compiler, in memory, so ordinary edits never t
 | `edit_file` | Create or edit a script or text file |
 | `compile` | Import and compile, once for everyone |
 | `look` | See the scene from its own camera |
-| `play`, `stop` | Enter and leave Play Mode |
+| `play`, `stop` | Enter and leave Play Mode. `play` takes a `goal` when the agent is testing |
 
 ## Safety
 

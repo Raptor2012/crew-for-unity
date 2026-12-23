@@ -1,0 +1,9 @@
+{
+    "name": "Crew.InputSystem.Editor",
+    "rootNamespace": "Crew",
+    "references": ["Crew.Editor", "Unity.InputSystem"],
+    "includePlatforms": ["Editor"],
+    "autoReferenced": false,
+    "defineConstraints": ["CREW_INPUT"],
+    "versionDefines": [{ "name": "com.unity.inputsystem", "expression": "1.4.0", "define": "CREW_INPUT" }]
+}

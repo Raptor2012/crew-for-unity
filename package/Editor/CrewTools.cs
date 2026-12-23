@@ -39,7 +39,7 @@ namespace Crew
 
     public static class Tools
     {
-        static string PlayOwner
+        internal static string PlayOwner
         {
             get => SessionState.GetString("Crew.Play", "");
             set => SessionState.SetString("Crew.Play", value ?? "");
@@ -51,6 +51,10 @@ namespace Crew
             EditorApplication.playModeStateChanged += s =>
             {
                 if (s == PlayModeStateChange.ExitingEditMode && PlayOwner == "") { PlayOwner = State.You; State.Human(); State.Log(State.You, "pressed Play"); }
+                // With this off, the game stands still whenever Unity isn't the window in front, and an agent waits
+                // for nothing. It is on while an agent plays, and back to what the project says after.
+                if (s == PlayModeStateChange.EnteredPlayMode && PlayOwner != State.You && !Application.runInBackground) { SessionState.SetBool("Crew.Background", true); Application.runInBackground = true; }
+                if (s == PlayModeStateChange.EnteredEditMode && SessionState.GetBool("Crew.Background", false)) { SessionState.EraseBool("Crew.Background"); PlayerSettings.runInBackground = false; }
                 if (s == PlayModeStateChange.EnteredEditMode) PlayOwner = "";
                 State.Changed();
             };
@@ -153,10 +157,16 @@ namespace Crew
                     return new JObject { ["ticket"] = ticket };
                 case "load": return Live.Load(agent.id, (string)job.args["dll"], (string)job.args["path"]);
                 case "play":
-                    if (EditorApplication.isPlaying) return new JObject { ["playing"] = true };
+                    var goal = (string)job.args["goal"];
+                    if (EditorApplication.isPlaying)
+                    {
+                        if (!string.IsNullOrWhiteSpace(goal)) Playtest.Open(agent.id, goal);
+                        return new JObject { ["playing"] = true };
+                    }
                     if (EditorUtility.scriptCompilationFailed) return Err("The game can't start until the scripts compile. Run compile to see the errors.");
                     PlayOwner = agent.id;
                     State.Log(agent.id, "started Play Mode");
+                    Playtest.Open(agent.id, goal);
                     EditorApplication.EnterPlaymode();
                     return new JObject { ["playing"] = true };
                 case "stop":
@@ -171,12 +181,26 @@ namespace Crew
 
         static JObject Err(string m) => new JObject { ["error"] = m };
 
+        /// How the current test of the game is going, or how the last one went.
+        static JToken Test()
+        {
+            var t = Playtest.Last;
+            if (t == null) return JValue.CreateNull();
+            return new JObject
+            {
+                ["by"] = t.agent, ["goal"] = t.goal, ["step"] = t.step, ["running"] = Playtest.Running, ["seconds"] = (int)t.Seconds,
+                ["passed"] = t.passed, ["failed"] = t.failed, ["errors"] = t.errors,
+                ["problems"] = new JArray(t.entries.Where(e => e.kind == Playtest.Kind.Failed || e.kind == Playtest.Kind.Error).Take(8).Select(e => e.text)),
+            };
+        }
+
         static JObject Status() => new JObject
         {
             ["project"] = Path.GetFileName(Path.GetFullPath(".")),
             ["scene"] = SceneManager.GetActiveScene().path,
             ["playMode"] = PlayLabel,
             ["compile"] = CompileQueue.Label,
+            ["playtest"] = Test(),
             ["agents"] = new JArray(State.Agents.Select(a => new JObject { ["id"] = a.id, ["name"] = a.name, ["role"] = a.Role, ["task"] = a.task, ["last"] = a.status, ["overview"] = a.overview, ["phase"] = a.Thinking ? "thinking" : a.Done ? "done" : a.Working ? "working" : "idle", ["secondsAgo"] = (int)(State.Now - a.acted) })),
             ["claims"] = new JArray(State.Claims.Select(c => new JObject { ["what"] = State.Label(c), ["id"] = c.path == null ? new JValue(c.obj) : JValue.CreateNull(), ["by"] = c.agent, ["frees"] = c.pinned ? "when released" : $"in {State.FreesIn(c)} s" })),
         };
