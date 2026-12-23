@@ -128,6 +128,8 @@ check('picking up where it was', r.result < before + 100, { before, r });
 r = await A.tool('edit_file', { path: SCRIPT, old: 'total -= step', new: 'total -= nonsense' });
 check('a mistake leaves the game as it was', /CS0103/.test(r.error ?? ''), r);
 
+// Every live build compiles all of the game's new scripts together, so put the mistake right first.
+r = await A.tool('edit_file', { path: SCRIPT, old: 'total -= nonsense', new: 'total = 0; step = step' });
 // Several steps in one call, including a script that uses the one after it, and a picture at the end.
 const P1 = 'Assets/CrewBuildOne.cs', P2 = 'Assets/CrewBuildTwo.cs';
 r = await A.tool('build', { steps: [{ file: P1, content: 'public static class CrewBuildOne { public static int Get() => CrewBuildTwo.Value; }\n' }, { file: P2, content: 'public static class CrewBuildTwo { public static int Value = 7; }\n' }, { run: 'return CrewBuildOne.Get();', doing: 'using both' }] });
@@ -144,7 +146,6 @@ r = await B.run(`${F('Shared')}.transform.localPosition = Vector3.one; return 1;
 check("but other apps' still do", /Conflict/.test(r.error ?? ''), r);
 await A.tool('run', { agent: helper, doing: 'tidying', code: `Object.Destroy(${F('Shared')}); return 1;` });
 await A.tool('leave', { agent: helper });
-r = await A.tool('edit_file', { path: SCRIPT, old: 'total -= nonsense', new: 'total = 0; step = step' });
 r = await A.tool('edit_file', { path: OLD, old: 'Value = 1', new: 'Value = 2' });
 check('a script the game already has waits', /until it stops/.test(r.note ?? ''), r);
 t = Date.now();
@@ -163,7 +164,7 @@ try {
 human(`UnityEngine.GameObject.Find("Crew live/Two").GetComponent<UnityEngine.Light>().range = 77; new UnityEngine.GameObject("Spawned").transform.SetParent(UnityEngine.GameObject.Find("Crew live").transform); return 1;`);
 
 r = await B.tool('stop');
-check("one agent can't stop the game under another", /Alpha is working/.test(r.error ?? ''), r);
+check("one agent can't stop the game under another", /Alpha( \d+)? is working/.test(r.error ?? ''), r);
 await B.tool('leave'); B.id = null;
 r = await A.tool('stop');
 check('the last one can', r.playing === false, r);

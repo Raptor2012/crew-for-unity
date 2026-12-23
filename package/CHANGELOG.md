@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- When an agent plays the game to test it, you can see what it is doing. The Game view and **Window > Crew** show who is testing and for how long, what it runs, what the game logs, errors, and the buttons a virtual gamepad or keyboard presses.
+- Agents can add a goal with `play`, and steps, live values and checks from their test code with `Crew.Playtest`. The result stays in **Window > Crew** after Stop, and `status` returns it.
+- A game an agent starts keeps running while Unity is in the background, also when **Run In Background** is off in the project. Before, it stood still and the agent waited. The setting goes back when the game stops.
+- Works on Unity 6.7. 6.7 made the InstanceID APIs compile errors, so Crew now goes through `CrewIds`, which uses EntityId there and keeps the old calls on earlier versions. Agent code can use `Crew.CrewIds.ToObject(id)` with the ids Crew reports.
+- `run` works again on Unity 6.7, which moved the C# compiler into `DotNetSdk`. Before, every `run` failed to start the compiler.
+- The tests read `unity command script eval --result-only` from both older and newer `unity` CLIs.
+- A script an agent wrote and added while the game ran could be missing after Stop, if something else in the Editor threw an error at the wrong moment. It now always comes back.
+
 ## 0.4.2
 
 - **Window > Crew** can add a short section about Crew to `AGENTS.md` and `CLAUDE.md`, so agents that open the project later know to use it. It only does so when you press the button.

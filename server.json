@@ -3,13 +3,13 @@
   "name": "io.github.Raptor2012/crew-for-unity",
   "title": "Crew for Unity",
   "description": "Unity MCP server for several AI agents in one Editor, without overwriting each other's work.",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "websiteUrl": "https://github.com/Raptor2012/crew-for-unity#install",
   "repository": { "url": "https://github.com/Raptor2012/crew-for-unity", "source": "github" },
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/Raptor2012/crew-for-unity/releases/download/v0.4.2/crew-for-unity-mcp-0.4.2.mcpb",
+      "identifier": "https://github.com/Raptor2012/crew-for-unity/releases/download/v0.5.0/crew-for-unity-mcp-0.5.0.mcpb",
       "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "transport": { "type": "stdio" },
       "environmentVariables": [

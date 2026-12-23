@@ -1,6 +1,6 @@
 {
   "name": "crew-for-unity",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Run several AI agents or subagents in one open Unity Editor without them overwriting each other.",
   "author": {
     "name": "Sanket Das",

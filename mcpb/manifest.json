@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "crew-for-unity",
   "display_name": "Crew for Unity",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Run several AI agents in one Unity Editor at once, without overwriting each other.",
   "long_description": "Crew connects your agent to a Unity Editor that is open on this computer. It shows who is editing what, holds objects for the agent working on them, and keeps changes made in Play Mode when you press Stop.\n\nThe Unity project needs the Crew package: https://github.com/Raptor2012/crew-for-unity#install",
   "author": { "name": "Sanket Das", "url": "https://github.com/Raptor2012" },

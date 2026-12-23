@@ -14,7 +14,7 @@ namespace Crew
         public int go, parent;   // parent: what it was under before, for deleted and reparented
         public string path, what;
         public string file;      // asset path, when this is a saved material
-        public GameObject Object => EditorUtility.InstanceIDToObject(go) as GameObject;
+        public GameObject Object => CrewIds.ToObject(go) as GameObject;
         public override string ToString() => what == null ? $"{kind} {path}" : $"{kind} {path} ({what})";
     }
 
@@ -80,12 +80,12 @@ namespace Crew
             if (Live.Lasting is Scene lasting) foreach (var root in lasting.GetRootGameObjects()) sh.Walk(root.transform, 0, lasting.path);
             foreach (var o in Settings())
             {
-                var c = new Comp { id = o.GetInstanceID(), type = o.GetType().Name, json = EditorJsonUtility.ToJson(o), links = new List<Link>() };
+                var c = new Comp { id = o.CrewId(), type = o.GetType().Name, json = EditorJsonUtility.ToJson(o), links = new List<Link>() };
                 if (o is RenderSettings)
                 {
-                    if (RenderSettings.skybox is Material sky && sky != null) c.links.Add(new Link { path = "m_SkyboxMaterial", id = sky.GetInstanceID() });
-                    if (RenderSettings.sun is Light sun && sun != null) c.links.Add(new Link { path = "m_Sun", id = sun.GetInstanceID() });
-                    if (RenderSettings.customReflectionTexture is Texture cube && cube != null) c.links.Add(new Link { path = "m_CustomReflection", id = cube.GetInstanceID() });
+                    if (RenderSettings.skybox is Material sky && sky != null) c.links.Add(new Link { path = "m_SkyboxMaterial", id = sky.CrewId() });
+                    if (RenderSettings.sun is Light sun && sun != null) c.links.Add(new Link { path = "m_Sun", id = sun.CrewId() });
+                    if (RenderSettings.customReflectionTexture is Texture cube && cube != null) c.links.Add(new Link { path = "m_CustomReflection", id = cube.CrewId() });
                 }
                 // Some of these share one C# type, so go by the name in their JSON.
                 c.full = c.json.Length > 2 ? c.json.Substring(2, c.json.IndexOf('"', 2) - 2) : c.type;
@@ -101,7 +101,7 @@ namespace Crew
             if ((go.hideFlags & HideFlags.DontSaveInEditor) != 0) return;
             var n = new Node
             {
-                id = go.GetInstanceID(), parent = parent, scene = scene, name = go.name, tag = go.tag, layer = go.layer, active = go.activeSelf,
+                id = go.CrewId(), parent = parent, scene = scene, name = go.name, tag = go.tag, layer = go.layer, active = go.activeSelf,
                 flags = GameObjectUtility.GetStaticEditorFlags(go), pos = t.localPosition, rot = t.localRotation, scale = t.localScale,
             };
             if (t is RectTransform r) n.rect = new[] { r.anchorMin.x, r.anchorMin.y, r.anchorMax.x, r.anchorMax.y, r.anchoredPosition.x, r.anchoredPosition.y, r.sizeDelta.x, r.sizeDelta.y, r.pivot.x, r.pivot.y };
@@ -110,8 +110,8 @@ namespace Crew
             foreach (var c in buffer)
             {
                 if (c == null || c is Transform) continue;
-                var id = c.GetInstanceID();
-                var dirty = EditorUtility.GetDirtyCount(id);
+                var id = c.CrewId();
+                var dirty = CrewIds.DirtyCount(id);
                 var links = LinksOf(c);
                 var refs = Refs(c);
                 if (links != null) foreach (var l in links) refs = refs * 31 + l.id;
@@ -144,7 +144,7 @@ namespace Crew
         internal static List<Link> LinksOf(Component c)
         {
             List<Link> list = null;
-            void Add(string path, Object o) { if (o != null) (list ??= new List<Link>()).Add(new Link { path = path, id = o.GetInstanceID() }); }
+            void Add(string path, Object o) { if (o != null) (list ??= new List<Link>()).Add(new Link { path = path, id = o.CrewId() }); }
             if (c is MeshFilter f) Add("m_Mesh", f.sharedMesh);
             else if (c is MeshCollider mc) Add("m_Mesh", mc.sharedMesh);
             else if (c is Renderer r)
@@ -181,27 +181,27 @@ namespace Crew
         static void SetLinks(Object target, IEnumerable<Link> links)
         {
             var so = new SerializedObject(target);
-            foreach (var l in links) if (so.FindProperty(l.path) is SerializedProperty sp && sp.propertyType == SerializedPropertyType.ObjectReference) sp.objectReferenceValue = EditorUtility.InstanceIDToObject(l.id);
+            foreach (var l in links) if (so.FindProperty(l.path) is SerializedProperty sp && sp.propertyType == SerializedPropertyType.ObjectReference) sp.objectReferenceValue = CrewIds.ToObject(l.id);
             so.ApplyModifiedPropertiesWithoutUndo();
         }
 
         // Swapping a mesh or a material doesn't move Unity's dirty counter, so watch those directly.
         int Refs(Component c)
         {
-            if (c is MeshFilter f) return f.sharedMesh == null ? 0 : f.sharedMesh.GetInstanceID();
+            if (c is MeshFilter f) return f.sharedMesh == null ? 0 : f.sharedMesh.CrewId();
             if (!(c is Renderer r)) return 0;
             r.GetSharedMaterials(slots);
             var h = slots.Count;
             foreach (var m in slots)
             {
-                var id = m == null ? 0 : m.GetInstanceID();
+                var id = m == null ? 0 : m.CrewId();
                 h = h * 31 + id;
                 if (id == 0 || !seen.Add(id) || EditorUtility.IsPersistent(m) && !AssetDatabase.GetAssetPath(m).StartsWith("Assets/")) continue;
                 var crc = m.ComputeCRC();
                 if (!materialCache.TryGetValue(id, out var e) || e.crc != crc) materialCache[id] = e = (crc, EditorJsonUtility.ToJson(m));
                 materials[id] = e;
             }
-            if (c is SkinnedMeshRenderer s && s.sharedMesh != null) h = h * 31 + s.sharedMesh.GetInstanceID();
+            if (c is SkinnedMeshRenderer s && s.sharedMesh != null) h = h * 31 + s.sharedMesh.CrewId();
             return h;
         }
 
@@ -212,7 +212,7 @@ namespace Crew
         internal void KeepGlow()
         {
             foreach (var id in materials.Keys)
-                if (EditorUtility.InstanceIDToObject(id) is Material m && !EditorUtility.IsPersistent(m) && m.IsKeywordEnabled("_EMISSION") && (m.globalIlluminationFlags & MaterialGlobalIlluminationFlags.AnyEmissive) == 0 && m.HasProperty("_EmissionColor") && m.GetColor("_EmissionColor").maxColorComponent > 0)
+                if (CrewIds.ToObject(id) is Material m && !EditorUtility.IsPersistent(m) && m.IsKeywordEnabled("_EMISSION") && (m.globalIlluminationFlags & MaterialGlobalIlluminationFlags.AnyEmissive) == 0 && m.HasProperty("_EmissionColor") && m.GetColor("_EmissionColor").maxColorComponent > 0)
                 {
                     m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
                     materialCache.Remove(id);
@@ -221,7 +221,7 @@ namespace Crew
 
         internal IEnumerable<Material> EditedMaterials()
         {
-            foreach (var b in materials) if (EditorUtility.InstanceIDToObject(b.Key) is Material m && Edited(m, b.Value)) yield return m;
+            foreach (var b in materials) if (CrewIds.ToObject(b.Key) is Material m && Edited(m, b.Value)) yield return m;
         }
 
         internal string PathOf(Node n)
@@ -263,7 +263,7 @@ namespace Crew
                 if (!nodes.ContainsKey(a.id) && (a.parent == 0 || nodes.ContainsKey(a.parent)))
                     list.Add(new Change { kind = "created", go = a.id, path = after.PathOf(a) });
             foreach (var b in materials)
-                if (EditorUtility.InstanceIDToObject(b.Key) is Material m && Edited(m, b.Value))
+                if (CrewIds.ToObject(b.Key) is Material m && Edited(m, b.Value))
                 {
                     var file = AssetDatabase.GetAssetPath(m);
                     list.Add(new Change { kind = "changed", path = "material " + m.name, file = file == "" ? null : file });
@@ -278,16 +278,16 @@ namespace Crew
         {
             var now = Take();
             foreach (var a in now.nodes.Values)
-                if (!nodes.ContainsKey(a.id) && EditorUtility.InstanceIDToObject(a.id) is GameObject extra && extra != null)
+                if (!nodes.ContainsKey(a.id) && CrewIds.ToObject(a.id) is GameObject extra && extra != null)
                 {
                     // Don't take older objects down with a new parent.
                     foreach (var t in extra.GetComponentsInChildren<Transform>(true))
-                        if (t != null && nodes.TryGetValue(t.gameObject.GetInstanceID(), out var old)) Reparent(t, old.parent);
+                        if (t != null && nodes.TryGetValue(t.gameObject.CrewId(), out var old)) Reparent(t, old.parent);
                     Object.DestroyImmediate(extra);
                 }
             foreach (var b in nodes.Values)
             {
-                if (!now.nodes.TryGetValue(b.id, out var a) || !(EditorUtility.InstanceIDToObject(b.id) is GameObject go) || go == null) continue;
+                if (!now.nodes.TryGetValue(b.id, out var a) || !(CrewIds.ToObject(b.id) is GameObject go) || go == null) continue;
                 var t = go.transform;
                 if (a.parent != b.parent) Reparent(t, b.parent);
                 if (t.localPosition != b.pos) t.localPosition = b.pos;
@@ -304,13 +304,13 @@ namespace Crew
                 if (go.tag != b.tag) go.tag = b.tag;
                 if (a.flags != b.flags) GameObjectUtility.SetStaticEditorFlags(go, b.flags);
                 foreach (var c in a.comps)
-                    if (!b.comps.Exists(x => x.id == c.id) && EditorUtility.InstanceIDToObject(c.id) is Component added && added != null)
+                    if (!b.comps.Exists(x => x.id == c.id) && CrewIds.ToObject(c.id) is Component added && added != null)
                         Object.DestroyImmediate(added);
                 foreach (var c in b.comps)
                 {
                     var m = a.comps.Find(x => x.id == c.id);
                     if (m == null || Same(m, c)) continue;
-                    var comp = EditorUtility.InstanceIDToObject(c.id);
+                    var comp = CrewIds.ToObject(c.id);
                     if (comp == null) continue;
                     var links = Relinked(m, c).Where(l => l.id == 0).Concat(c.links ?? new List<Link>()).ToList();
                     EditorJsonUtility.FromJsonOverwrite(c.json, comp);
@@ -319,13 +319,13 @@ namespace Crew
                 }
             }
             foreach (var b in materials)
-                if (EditorUtility.InstanceIDToObject(b.Key) is Material m && Edited(m, b.Value))
+                if (CrewIds.ToObject(b.Key) is Material m && Edited(m, b.Value))
                 {
                     EditorJsonUtility.FromJsonOverwrite(b.Value.json, m);
                     if (EditorUtility.IsPersistent(m)) EditorUtility.SetDirty(m);
                 }
             foreach (var b in settings)
-                if (now.settings.Find(x => x.id == b.id) is Comp a && !Same(a, b) && EditorUtility.InstanceIDToObject(b.id) is Object o)
+                if (now.settings.Find(x => x.id == b.id) is Comp a && !Same(a, b) && CrewIds.ToObject(b.id) is Object o)
                 {
                     EditorJsonUtility.FromJsonOverwrite(b.json, o);
                     SetLinks(o, Relinked(a, b).Where(l => l.id == 0).Concat(b.links));
@@ -335,7 +335,7 @@ namespace Crew
 
         static void Reparent(Transform t, int parent)
         {
-            var p = parent == 0 ? null : EditorUtility.InstanceIDToObject(parent) as GameObject;
+            var p = parent == 0 ? null : CrewIds.ToObject(parent) as GameObject;
             if (parent == 0 || p != null) t.SetParent(p == null ? null : p.transform, false);
         }
 

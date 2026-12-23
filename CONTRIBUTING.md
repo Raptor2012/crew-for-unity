@@ -13,6 +13,7 @@ Open a project in Unity that also has the `com.unity.pipeline` and `com.unity.in
     node test/editor.test.mjs <project folder>
     node test/live.test.mjs <project folder>
     node test/levels.test.mjs <project folder>
+    node test/playtest.test.mjs <project folder>
 
 They use throwaway objects and never save your scene. The last one makes two scenes of its own in `Assets/CrewLevels`, and leaves the Editor on an empty one.
 

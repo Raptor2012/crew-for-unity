@@ -19,6 +19,8 @@ namespace Crew
 
         bool connections, showAll;
         string expanded;
+        bool allOfTest;
+        static Playtest.Session dismissed;
         static readonly Color Ink = new Color32(20,23,30,255), Panel = new Color32(33,38,48,255),
             White = new Color32(242,245,252,255), Soft = new Color32(166,179,200,255),
             Mint = new Color32(105,226,184,255), Gold = new Color32(255,196,109,255);
@@ -98,6 +100,8 @@ namespace Crew
                 EditorGUILayout.EndHorizontal();
             }
 
+            if (Playtest.Last != null && Playtest.Last != dismissed) Test(Playtest.Last);
+
             if (online)
             {
                 var toggle = Line(29);
@@ -166,6 +170,71 @@ namespace Crew
             EditorGUILayout.EndScrollView();
         }
 
+        /// What the agent testing the game is up to, or how the last test went.
+        void Test(Playtest.Session t)
+        {
+            var live = Playtest.Running;
+            var agent = State.Find(t.agent);
+            var tint = agent?.Tint ?? Mint;
+            var input = Playtest.Input;
+            var values = string.Join("     ", t.values.Select(v => v.Key + " " + v.Value));
+            var entries = t.entries.Take(allOfTest ? 60 : 5).ToList();
+
+            float height = 54 + (live && t.step != null ? 21 : 0) + (t.progress >= 0 ? 10 : 0) + (input != null ? 21 : 0)
+                + (values != "" ? 21 : 0) + (t.summary != null ? 21 : 0) + 25 + entries.Count * 19 + 8;
+            var card = Line(height + 6);
+            card.xMin += 6; card.xMax -= 6; card.height = height;
+            var surface = Color.Lerp(Panel, tint, live ? .10f : .02f);
+            Box(card, surface, 11);
+            Box(card, Color.Lerp(surface, tint, live ? .55f : .15f), 11, 1);
+            float x = card.x + 13, y = card.y + 7, width = card.width - 26;
+
+            Text(new Rect(x, y, width - 74, 20), (live ? "Testing now: " : "Last test: ") + t.name, live ? Color.Lerp(tint, White, .35f) : Soft, 11, true);
+            Text(new Rect(x + width - 66, y, 44, 20), Playtest.Clock(t.Seconds), live ? White : Soft, 12, true, "How long the test has run");
+            if (!live)
+            {
+                var close = new Rect(x + width - 16, y, 18, 20);
+                Text(close, "\u00d7", Soft, 15, false, "Hide this");
+                if (GUI.Button(close, GUIContent.none, GUIStyle.none)) dismissed = t;
+            }
+            y += 20;
+            Text(new Rect(x, y, width, 22), t.goal, White, 14, true);
+            y += 25;
+            if (live && t.step != null) { Text(new Rect(x, y, width, 19), t.step, White); y += 21; }
+            if (t.progress >= 0)
+            {
+                Box(new Rect(x, y + 1, width, 4), Ink, 2);
+                if (t.progress > 0) Box(new Rect(x, y + 1, Mathf.Max(4, width * t.progress), 4), tint, 2);
+                y += 10;
+            }
+            if (input != null)
+            {
+                Text(new Rect(x, y, 56, 19), "Pressing", Soft, 11);
+                Text(new Rect(x + 58, y, width - 58, 19), input, input == "nothing" ? Soft : Gold, 12, true, "Buttons and sticks on the simulated controller or keyboard this test plays with");
+                y += 21;
+            }
+            if (values != "") { Text(new Rect(x, y, width, 19), values, Mint, 12, false, string.Join("\n", t.values.Select(v => v.Key + ": " + v.Value))); y += 21; }
+            if (t.summary != null) { Text(new Rect(x, y, width, 19), t.summary, White); y += 21; }
+
+            var tally = t.passed + t.failed == 0 ? "No checks reported" : t.passed + " passed, " + t.failed + " failed";
+            if (t.errors > 0) tally += ", " + t.errors + (t.errors == 1 ? " error" : " errors");
+            Text(new Rect(x, y, width - 66, 21), tally, t.failed + t.errors > 0 ? Gold : t.passed > 0 ? Mint : Soft, 11, true, t.skipped > 0 ? t.skipped + " more log lines weren't kept" : null);
+            if (t.entries.Count > 5)
+            {
+                var more = new Rect(x + width - 62, y, 62, 21);
+                Text(more, allOfTest ? "Show less" : "Show all", Mint, 11, true);
+                if (GUI.Button(more, GUIContent.none, GUIStyle.none)) allOfTest = !allOfTest;
+            }
+            y += 25;
+            foreach (var e in entries)
+            {
+                Text(new Rect(x, y, 34, 19), Playtest.Clock(e.at), Soft, 10);
+                Text(new Rect(x + 36, y, 15, 19), Playtest.Mark(e.kind), Playtest.Shade(e.kind, tint), 12, true);
+                Text(new Rect(x + 53, y, width - 53, 19), e.text + (e.times > 1 ? "  \u00d7" + e.times : ""), e.kind == Playtest.Kind.Log || e.kind == Playtest.Kind.Did ? Soft : White, 12);
+                y += 19;
+            }
+        }
+
         void Row(Agent a)
         {
             var mine = State.Claims.Where(c => c.agent == a.id).OrderByDescending(c => c.touched).ToList();
@@ -185,7 +254,9 @@ namespace Crew
                 if (Characters.Of(a) is Texture body) GUI.DrawTexture(portrait, body);
                 else Presence.Badge(portrait, a);
             }
-            var state = waiting ? "Waiting" : a.Thinking ? "Thinking" : a.Done ? "Done" : active ? "Editing" : "Idle";
+            var testing = Playtest.Running && Playtest.Last.agent == a.id;
+            if (testing) active = true;
+            var state = waiting ? "Waiting" : testing ? "Testing" : a.Thinking ? "Thinking" : a.Done ? "Done" : active ? "Editing" : "Idle";
             var chip = new Rect(r.xMax-84,y+10,74,20);
             var accent = active ? Color.Lerp(tint,White,.38f) : Soft;
             Box(chip,Color.Lerp(Ink,tint,.09f),10);
@@ -232,7 +303,7 @@ namespace Crew
 
         static void Select(Claim c)
         {
-            var o = c.path != null ? AssetDatabase.LoadMainAssetAtPath(c.path) : EditorUtility.InstanceIDToObject(c.obj);
+            var o = c.path != null ? AssetDatabase.LoadMainAssetAtPath(c.path) : CrewIds.ToObject(c.obj);
             if (o == null) return;
             EditorGUIUtility.PingObject(o);
             if (o is GameObject go && go.scene.IsValid() && SceneView.lastActiveSceneView != null) SceneView.lastActiveSceneView.Frame(Tools.BoundsOf(go), false);

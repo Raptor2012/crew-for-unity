@@ -77,7 +77,9 @@ namespace Crew
 
         static void OnGame(EditorWindow w)
         {
-            if (Event.current.type != EventType.Repaint || State.Claims.Count == 0 || !Outline.ShowInGame) return;
+            if (Event.current.type != EventType.Repaint || !Outline.ShowInGame) return;
+            if (Playtest.Running && EditorApplication.isPlaying) Test(Playtest.Last, (Rect)viewIn.GetValue(w));
+            if (State.Claims.Count == 0) return;
             var d = display?.GetValue(w) is int n ? n : 0;
             Camera cam = null;
             foreach (var c in Camera.allCameras)
@@ -96,6 +98,64 @@ namespace Crew
             GUI.EndClip();
         }
 
+        /// The test in progress, in the corner of the Game view, for when the Crew window isn't open.
+        static void Test(Playtest.Session t, Rect view)
+        {
+            Styles();
+            var a = State.Find(t.agent);
+            var tint = a?.Tint ?? Color.white;
+            var input = Playtest.Input;
+            var recent = t.entries.Where(e => e.kind != Playtest.Kind.Step || e.text != t.step).Take(3).Reverse().ToList();
+            float width = Mathf.Min(390, view.width - 20), height = 51 + (t.step != null ? 19 : 0) + (t.progress >= 0 ? 9 : 0) + (input != null ? 19 : 0) + (t.values.Count > 0 ? 19 : 0) + recent.Count * 18;
+            if (width < 180 || height > view.height - 20) return;
+            var r = new Rect(view.x + 10, view.yMax - height - 10, width, height);
+            Round(r, Back, 0.94f, 10);
+            Round(r, tint, 0.5f, 10, 1);
+            float x = r.x + 12, y = r.y + 6, w = width - 24;
+            var tally = Playtest.Clock(t.Seconds) + (t.passed > 0 ? "   \u2713 " + t.passed : "") + (t.failed > 0 ? "   \u2717 " + t.failed : "") + (t.errors > 0 ? "   ! " + t.errors : "");
+            var side = Mathf.Ceil(plain.CalcSize(new GUIContent(tally)).x);
+            Words(new Rect(x, y, w - side - 8, 18), t.name + " is testing", Color.Lerp(tint, Color.white, 0.3f), bold);
+            Words(new Rect(x + w - side, y, side + 2, 18), tally, t.failed + t.errors > 0 ? new Color(1, 0.77f, 0.43f) : Soft, plain);
+            y += 19;
+            Words(new Rect(x, y, w, 18), t.goal, Color.white, bold);
+            y += 20;
+            if (t.step != null) { Words(new Rect(x, y, w, 18), t.step, Color.white, plain); y += 19; }
+            if (t.progress >= 0)
+            {
+                Round(new Rect(x, y + 1, w, 3), Color.white, 0.15f, 1.5f);
+                if (t.progress > 0) Round(new Rect(x, y + 1, Mathf.Max(3, w * t.progress), 3), tint, 1, 1.5f);
+                y += 9;
+            }
+            if (input != null) { Words(new Rect(x, y, w, 18), "Pressing: " + input, input == "nothing" ? Soft : new Color(1, 0.77f, 0.43f), plain); y += 19; }
+            if (t.values.Count > 0) { Words(new Rect(x, y, w, 18), string.Join("    ", t.values.Select(v => v.Key + " " + v.Value)), new Color(0.41f, 0.89f, 0.72f), plain); y += 19; }
+            foreach (var e in recent)
+            {
+                Words(new Rect(x, y, 14, 18), Playtest.Mark(e.kind), Playtest.Shade(e.kind, tint), bold);
+                Words(new Rect(x + 16, y, w - 16, 18), e.text + (e.times > 1 ? "  \u00d7" + e.times : ""), Soft, plain);
+                y += 18;
+            }
+        }
+
+        static void Words(Rect r, string text, Color color, GUIStyle style)
+        {
+            var old = GUI.contentColor;
+            var was = style.normal.textColor;
+            var clip = style.clipping;
+            style.normal.textColor = color;
+            style.clipping = TextClipping.Ellipsis;
+            GUI.Label(r, text, style);
+            style.normal.textColor = was;
+            style.clipping = clip;
+            GUI.contentColor = old;
+        }
+
+        static void Styles()
+        {
+            if (bold != null) return;
+            bold = new GUIStyle(EditorStyles.boldLabel) { fontSize = 12, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(), margin = new RectOffset(), normal = { textColor = Color.white }, hover = { textColor = Color.white } };
+            plain = new GUIStyle(EditorStyles.label) { fontSize = 12, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(), margin = new RectOffset(), normal = { textColor = Soft }, hover = { textColor = Soft } };
+        }
+
         static readonly Dictionary<string, double> came = new Dictionary<string, double>();
         static readonly Dictionary<string, Vector2> last = new Dictionary<string, Vector2>();
 
@@ -104,11 +164,7 @@ namespace Crew
 
         static void Draw(Func<Vector3, Vector2?> project, Rect screen, Rect picture)
         {
-            if (bold == null)
-            {
-                bold = new GUIStyle(EditorStyles.boldLabel) { fontSize = 12, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(), margin = new RectOffset(), normal = { textColor = Color.white }, hover = { textColor = Color.white } };
-                plain = new GUIStyle(EditorStyles.label) { fontSize = 12, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(), margin = new RectOffset(), normal = { textColor = Soft }, hover = { textColor = Soft } };
-            }
+            Styles();
             placed.Clear();
             if (Outline.Wide is Outline.Item wide) Frame(wide, picture);
             foreach (var mine in Outline.Latest)

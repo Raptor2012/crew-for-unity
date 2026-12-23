@@ -29,9 +29,9 @@ namespace Crew
             if (go == null && o is Component comp) go = comp.gameObject;
             if (go == null || EditorUtility.IsPersistent(o) || (go.hideFlags & HideFlags.DontSaveInEditor) != 0) { Object.DestroyImmediate(o, allowAssets); return; }
             // Your own things are yours to delete, wherever they sit.
-            var mine = State.MadeBy(go.GetInstanceID(), State.Current) || Tools.Before != null && !Tools.Before.Has(go.GetInstanceID());
-            var c = mine ? State.ClaimOn(go.GetInstanceID()) : State.Covering(go);
-            if (c == null || State.Together(c, State.Current)) c = State.ForeignBelow(go.GetInstanceID(), State.Current);
+            var mine = State.MadeBy(go.CrewId(), State.Current) || Tools.Before != null && !Tools.Before.Has(go.CrewId());
+            var c = mine ? State.ClaimOn(go.CrewId()) : State.Covering(go);
+            if (c == null || State.Together(c, State.Current)) c = State.ForeignBelow(go.CrewId(), State.Current);
             if (c != null && !State.Together(c, State.Current)) throw new ConflictException($"can't delete {State.PathOf(go)}, because {State.Describe(c)}");
             Undo.DestroyObjectImmediate(o);
         }
@@ -39,7 +39,7 @@ namespace Crew
 
     public static class Tools
     {
-        static string PlayOwner
+        internal static string PlayOwner
         {
             get => SessionState.GetString("Crew.Play", "");
             set => SessionState.SetString("Crew.Play", value ?? "");
@@ -51,6 +51,10 @@ namespace Crew
             EditorApplication.playModeStateChanged += s =>
             {
                 if (s == PlayModeStateChange.ExitingEditMode && PlayOwner == "") { PlayOwner = State.You; State.Human(); State.Log(State.You, "pressed Play"); }
+                // With this off, the game stands still whenever Unity isn't the window in front, and an agent waits
+                // for nothing. It is on while an agent plays, and back to what the project says after.
+                if (s == PlayModeStateChange.EnteredPlayMode && PlayOwner != State.You && !Application.runInBackground) { SessionState.SetBool("Crew.Background", true); Application.runInBackground = true; }
+                if (s == PlayModeStateChange.EnteredEditMode && SessionState.GetBool("Crew.Background", false)) { SessionState.EraseBool("Crew.Background"); PlayerSettings.runInBackground = false; }
                 if (s == PlayModeStateChange.EnteredEditMode) PlayOwner = "";
                 State.Changed();
             };
@@ -153,10 +157,16 @@ namespace Crew
                     return new JObject { ["ticket"] = ticket };
                 case "load": return Live.Load(agent.id, (string)job.args["dll"], (string)job.args["path"]);
                 case "play":
-                    if (EditorApplication.isPlaying) return new JObject { ["playing"] = true };
+                    var goal = (string)job.args["goal"];
+                    if (EditorApplication.isPlaying)
+                    {
+                        if (!string.IsNullOrWhiteSpace(goal)) Playtest.Open(agent.id, goal);
+                        return new JObject { ["playing"] = true };
+                    }
                     if (EditorUtility.scriptCompilationFailed) return Err("The game can't start until the scripts compile. Run compile to see the errors.");
                     PlayOwner = agent.id;
                     State.Log(agent.id, "started Play Mode");
+                    Playtest.Open(agent.id, goal);
                     EditorApplication.EnterPlaymode();
                     return new JObject { ["playing"] = true };
                 case "stop":
@@ -171,12 +181,26 @@ namespace Crew
 
         static JObject Err(string m) => new JObject { ["error"] = m };
 
+        /// How the current test of the game is going, or how the last one went.
+        static JToken Test()
+        {
+            var t = Playtest.Last;
+            if (t == null) return JValue.CreateNull();
+            return new JObject
+            {
+                ["by"] = t.agent, ["goal"] = t.goal, ["step"] = t.step, ["running"] = Playtest.Running, ["seconds"] = (int)t.Seconds,
+                ["passed"] = t.passed, ["failed"] = t.failed, ["errors"] = t.errors,
+                ["problems"] = new JArray(t.entries.Where(e => e.kind == Playtest.Kind.Failed || e.kind == Playtest.Kind.Error).Take(8).Select(e => e.text)),
+            };
+        }
+
         static JObject Status() => new JObject
         {
             ["project"] = Path.GetFileName(Path.GetFullPath(".")),
             ["scene"] = SceneManager.GetActiveScene().path,
             ["playMode"] = PlayLabel,
             ["compile"] = CompileQueue.Label,
+            ["playtest"] = Test(),
             ["agents"] = new JArray(State.Agents.Select(a => new JObject { ["id"] = a.id, ["name"] = a.name, ["role"] = a.Role, ["task"] = a.task, ["last"] = a.status, ["overview"] = a.overview, ["phase"] = a.Thinking ? "thinking" : a.Done ? "done" : a.Working ? "working" : "idle", ["secondsAgo"] = (int)(State.Now - a.acted) })),
             ["claims"] = new JArray(State.Claims.Select(c => new JObject { ["what"] = State.Label(c), ["id"] = c.path == null ? new JValue(c.obj) : JValue.CreateNull(), ["by"] = c.agent, ["frees"] = c.pinned ? "when released" : $"in {State.FreesIn(c)} s" })),
         };
@@ -188,7 +212,7 @@ namespace Crew
             var m = Regex.Match(target, @"^id:(-?\d+)$");
             if (m.Success)
             {
-                var go = EditorUtility.InstanceIDToObject(int.Parse(m.Groups[1].Value)) as GameObject;
+                var go = CrewIds.ToObject(int.Parse(m.Groups[1].Value)) as GameObject;
                 return go != null && go.scene.IsValid() ? new List<GameObject> { go } : new List<GameObject>();
             }
             var level = new List<Transform>();
@@ -227,7 +251,7 @@ namespace Crew
                     var found = FindObjects(t);
                     if (found.Count != 1)
                     {
-                        refused.Add(found.Count == 0 ? $"{t}: not found" : $"{t}: {found.Count} objects match. Use one of {string.Join(", ", found.Take(8).Select(g => "id:" + g.GetInstanceID()))}");
+                        refused.Add(found.Count == 0 ? $"{t}: not found" : $"{t}: {found.Count} objects match. Use one of {string.Join(", ", found.Take(8).Select(g => "id:" + g.CrewId()))}");
                         continue;
                     }
                     bad = State.TryClaim(agent.id, found[0], true, "claimed");
@@ -245,7 +269,7 @@ namespace Crew
             var n = 0;
             foreach (var t in targets.Select(x => (string)x))
             {
-                var claims = IsFile(t) ? new[] { State.ClaimOn(FilePath(t) ?? t) } : FindObjects(t).Select(g => State.ClaimOn(g.GetInstanceID())).ToArray();
+                var claims = IsFile(t) ? new[] { State.ClaimOn(FilePath(t) ?? t) } : FindObjects(t).Select(g => State.ClaimOn(g.CrewId())).ToArray();
                 foreach (var c in claims.Where(c => c != null && c.agent == agent.id)) { State.Release(c); n++; }
             }
             return new JObject { ["released"] = n };
@@ -354,7 +378,7 @@ namespace Crew
             foreach (var c in changes) if (c.kind == "created") State.Made(c.go, agent.id);
             foreach (var id in changes.Select(c => c.go).Distinct())
             {
-                var g = EditorUtility.InstanceIDToObject(id) as GameObject;
+                var g = CrewIds.ToObject(id) as GameObject;
                 if (g == null) continue;
                 State.TryClaim(agent.id, g, false, label, created: !before.Has(id));
             }
@@ -376,11 +400,11 @@ namespace Crew
             Claim Foreign(Claim x) => Tools.Foreign(x, agent);
             var go = c.Object;
             var mine = State.MadeBy(c.go, agent) || State.ClaimOn(c.go)?.agent == agent;
-            var oldParent = c.parent == 0 ? null : EditorUtility.InstanceIDToObject(c.parent) as GameObject;
+            var oldParent = c.parent == 0 ? null : CrewIds.ToObject(c.parent) as GameObject;
             if (c.kind == "deleted")
                 return Foreign(State.ClaimOn(c.go))
                     ?? (mine ? null : Foreign(State.Covering(oldParent)))
-                    ?? State.Claims.FirstOrDefault(x => x.path == null && !State.Together(x, agent) && EditorUtility.InstanceIDToObject(x.obj) == null);
+                    ?? State.Claims.FirstOrDefault(x => x.path == null && !State.Together(x, agent) && CrewIds.ToObject(x.obj) == null);
             if (go == null) return null;
             // Adding under something is fine unless it was claimed on purpose.
             if (c.kind == "created") return State.LockedAbove(go, agent);
@@ -401,8 +425,8 @@ namespace Crew
         {
             if (v == null) return JValue.CreateNull();
             if (v is string || v.GetType().IsPrimitive) return new JValue(v);
-            if (v is GameObject g) return g == null ? "(destroyed)" : State.PathOf(g) + " id:" + g.GetInstanceID();
-            if (v is Object o) return o == null ? "(destroyed)" : o.name + " (" + o.GetType().Name + ") id:" + o.GetInstanceID();
+            if (v is GameObject g) return g == null ? "(destroyed)" : State.PathOf(g) + " id:" + g.CrewId();
+            if (v is Object o) return o == null ? "(destroyed)" : o.name + " (" + o.GetType().Name + ") id:" + o.CrewId();
             if (v is IDictionary d && depth < 4)
             {
                 var r = new JObject();

@@ -13,7 +13,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-const VERSION = '0.4.2';
+const VERSION = '0.5.0';
 const argv = process.argv.slice(2);
 let project = process.env.CREW_PROJECT;
 const flag = argv.indexOf('--project');
@@ -218,13 +218,14 @@ const tools = [
   tool('status', 'Who is here, what each agent holds, and whether the Editor is compiling or in Play Mode.', {}, []),
   tool('claim', 'Reserve existing scene objects (with their children) or files before longer work. Anything you change is also held for you until 90 seconds after your last edit to it. Others can still add things under objects you only hold that way, but not under ones you claimed.', { agent, targets }, ['agent', 'targets']),
   tool('release', 'Give back what you hold. Leave out targets to give back everything.', { agent, targets }, ['agent']),
-  tool('run', 'Run C# in the Editor: anything the Editor API can do. The code is a method body; use return to get a value back. Changing an object someone else holds undoes the whole run. Find objects by name or EditorUtility.InstanceIDToObject, never by Selection. Keep runs short. Do not save scenes unless asked to. It works while the game is running too: what you change stays when the game stops, and what the game does by itself does not.',
+  tool('run', 'Run C# in the Editor: anything the Editor API can do. The code is a method body; use return to get a value back. Changing an object someone else holds undoes the whole run. Find objects by name or Crew.CrewIds.ToObject(id) with the ids Crew reports, never by Selection. Keep runs short. Do not save scenes unless asked to. It works while the game is running too: what you change stays when the game stops, and what the game does by itself does not.',
     { ...identity, code: str('C# statements. UnityEngine, UnityEditor, System and Linq are imported.'), doing: str('What this does in 2 to 6 words, shown to the user, such as "moving the sofa".') }, ['code', 'doing']),
   tool('edit_file', 'Create or edit a script or text asset. Pass content for the whole file, or old and new to replace one passage. Nothing compiles until you call compile. While the game is running, a new script is live at once and run can add it; a change to one the game already had waits until it stops.',
     { agent, path: str('Such as Assets/Scripts/Door.cs'), content: str('The whole file.'), old: str('Text to replace. Must occur once.'), new: str('Its replacement.') }, ['agent', 'path']),
   tool('compile', 'Import changed files and compile. Waits for other agents who are mid-edit, then compiles once for everyone and returns the errors.', { agent }, ['agent']),
   tool('look', 'See the scene from your own camera, without moving the user\'s view.', { agent, target: str('Object to frame.'), from: vec('Camera position.'), to: vec('Point to look at.') }, ['agent']),
-  tool('play', 'Start the game (Play Mode). Everyone can keep working while it runs, so there is no need to stop it to make changes.', { agent }, ['agent']),
+  tool('play', 'Start the game (Play Mode). Everyone can keep working while it runs, so there is no need to stop it to make changes. When you test the game, pass goal, and report from your test code as it goes, because the user watches it live: Crew.Playtest.Step("Fight 2: sell every hit", 0.4f), Crew.Playtest.Show("health", hp) and Crew.Playtest.Check("the goon falls", goon.IsDown). status returns the result.',
+    { agent, goal: str('What you are testing, in a few words, such as "Can the hero beat three goons". Also works when the game is already running.') }, ['agent']),
   tool('stop', 'Stop the game. Only when the user wants that, or a script the game already had needs to compile.', { agent }, ['agent']),
   tool('leave', 'Give back everything and disconnect. Call it when you are done.', { agent }, ['agent']),
 ];

@@ -13,7 +13,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Types need their full names here.
 const full = (code) => code.replace(/(?<![\w."])(EditorSceneManager|NewSceneSetup)\b/g, 'UnityEditor.SceneManagement.$1').replace(/(?<![\w."])(SceneManager|LoadSceneParameters|LoadSceneMode)\b/g, 'UnityEngine.SceneManagement.$1')
   .replace(/(?<![\w."])(AssetDatabase|Undo|Selection|EditorApplication)\b/g, 'UnityEditor.$1').replace(/(?<![\w."])(GameObject|PrimitiveType|Object|Vector3|Light|BoxCollider|RenderSettings|Color)\b(?! A| B)/g, 'UnityEngine.$1');
-const human = (code) => { try { const o = JSON.parse(execFileSync('unity', ['command', 'script', 'eval', full(code), '--project-path', project, '--result-only'], { encoding: 'utf8' })); if (!o.success) console.log('      ' + JSON.stringify(o)); return o.result; } catch (e) { console.log('      ' + e.stdout + e.stderr); } };
+// `--result-only` prints {success, result} on older unity CLIs and the bare value on newer ones.
+const evalOut = (out) => { const v = JSON.parse(out); return v !== null && typeof v === 'object' && 'result' in v ? v : { success: true, result: v }; };
+const human = (code) => { try { const o = evalOut(execFileSync('unity', ['command', 'script', 'eval', full(code), '--project-path', project, '--result-only'], { encoding: 'utf8' })); if (!o.success) console.log('      ' + JSON.stringify(o)); return o.result; } catch (e) { console.log('      ' + e.stdout + e.stderr); } };
 
 const p = spawn(process.execPath, [server, '--project', project], { stdio: ['pipe', 'pipe', 'inherit'] });
 const pending = new Map(); let n = 0, id;

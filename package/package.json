@@ -1,6 +1,6 @@
 {
   "name": "com.raptor2012.crew",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "displayName": "Crew",
   "description": "Unity MCP server for running several AI agents in one Unity Editor at once. Crew shows who is editing what, stops agents overwriting each other, and keeps changes made in Play Mode when you press Stop. Works with Claude Code, Codex, Antigravity, Unity AI and any other MCP client.",
   "unity": "6000.0",

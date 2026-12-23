@@ -26,7 +26,7 @@ The Unity package is tested on Windows only. Say so if the user is on macOS or L
 2. Ask the user before adding it. It lets agents run C# in their Editor, so the project should be in version control. With their OK, add this to `dependencies`:
 
    ```json
-   "com.raptor2012.crew": "https://github.com/Raptor2012/crew-for-unity.git?path=package#v0.4.2"
+   "com.raptor2012.crew": "https://github.com/Raptor2012/crew-for-unity.git?path=package#v0.5.0"
    ```
 
    Unity installs it the next time its window has focus.
@@ -59,6 +59,22 @@ The Unity package is tested on Windows only. Say so if the user is on macOS or L
 - `run` compiles C# in memory, so it doesn't reload scripts. For script files, use `edit_file` and then `compile`, which waits for the others and compiles once.
 - In Play Mode, new scripts work at once and changes made through Crew stay after Stop. Changes to scripts the game was already using wait until it stops.
 - Don't stop the game or save scenes unless the user asks.
+
+## Testing the game yourself
+
+The user can't see what a test is doing unless you tell them. Crew shows it live in the Game view and in **Window > Crew**.
+
+- Start with `play` and a `goal`, such as "Can the hero beat three goons". Pass a new `goal` when you move on to another test.
+- Report from the test code as it goes, for example from the bot's update:
+
+  ```csharp
+  Crew.Playtest.Step("Fight 2: sell every hit", 0.4f);   // what is happening now, and how far along
+  Crew.Playtest.Show("health", hp);                      // a live value
+  Crew.Playtest.Check("the goon falls", goon.IsDown);    // passed or failed
+  ```
+
+- Play through a virtual gamepad or keyboard from the Input System if you can. It tests the real controls, and the user sees each press.
+- `status` returns the result as `playtest`, with what failed.
 
 ## Limits to tell the user about
 
