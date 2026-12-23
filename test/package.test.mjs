@@ -13,6 +13,15 @@ const server = path.join(root, 'package/Server~/crew.mjs');
 // One version everywhere.
 assert.match(fs.readFileSync(server, 'utf8'), new RegExp(`VERSION = '${pkg.version}'`), 'server version');
 assert.match(fs.readFileSync(path.join(root, 'package/CHANGELOG.md'), 'utf8'), new RegExp(`## ${pkg.version}`), 'changelog entry');
+const json = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
+const plugin = 'plugins/crew-for-unity/';
+for (const file of ['mcpb/manifest.json', 'server.json', plugin + '.claude-plugin/plugin.json', plugin + '.codex-plugin/plugin.json']) assert.equal(json(file).version, pkg.version, 'version in ' + file);
+const skill = fs.readFileSync(path.join(root, plugin, 'skills/unity-multi-agent/SKILL.md'), 'utf8');
+assert(skill.includes(`crew-for-unity.git?path=package#v${pkg.version}"`), 'version in the skill');
+assert(/^---\r?\nname: unity-multi-agent\r?\ndescription: .{1,1024}\r?\n---/.test(skill), 'skill frontmatter');
+assert(json('server.json').packages[0].identifier.endsWith(`/v${pkg.version}/crew-for-unity-mcp-${pkg.version}.mcpb`), 'bundle address');
+assert(json('server.json').description.length <= 100, 'registry description');
+for (const file of ['.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json']) assert.equal(json(file).plugins[0].name, json(plugin + '.claude-plugin/plugin.json').name, file);
 
 // Unity needs a .meta beside every file it imports, and ignores files without one in an installed package.
 const seen = new Set();

@@ -1,8 +1,8 @@
 {
   "name": "com.raptor2012.crew",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "displayName": "Crew",
-  "description": "Build while you play. Type what you want, and AI agents change the game as it runs, several at once. What they change stays when you press Stop. Works with any AI agent that speaks MCP.",
+  "description": "Unity MCP server for running several AI agents in one Unity Editor at once. Crew shows who is editing what, stops agents overwriting each other, and keeps changes made in Play Mode when you press Stop. Works with Claude Code, Codex, Antigravity, Unity AI and any other MCP client.",
   "unity": "6000.0",
   "author": {
     "name": "Sanket Das",
@@ -25,7 +25,11 @@
     "antigravity",
     "unity-ai",
     "editor",
-    "multi-agent"
+    "multi-agent",
+    "unity-mcp",
+    "mcp-server",
+    "subagents",
+    "play-mode"
   ],
   "dependencies": {
     "com.unity.nuget.newtonsoft-json": "3.2.1"

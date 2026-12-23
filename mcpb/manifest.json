@@ -1,0 +1,34 @@
+{
+  "manifest_version": "0.3",
+  "name": "crew-for-unity",
+  "display_name": "Crew for Unity",
+  "version": "0.4.2",
+  "description": "Run several AI agents in one Unity Editor at once, without overwriting each other.",
+  "long_description": "Crew connects your agent to a Unity Editor that is open on this computer. It shows who is editing what, holds objects for the agent working on them, and keeps changes made in Play Mode when you press Stop.\n\nThe Unity project needs the Crew package: https://github.com/Raptor2012/crew-for-unity#install",
+  "author": { "name": "Sanket Das", "url": "https://github.com/Raptor2012" },
+  "repository": { "type": "git", "url": "https://github.com/Raptor2012/crew-for-unity.git" },
+  "homepage": "https://github.com/Raptor2012/crew-for-unity",
+  "support": "https://github.com/Raptor2012/crew-for-unity/issues",
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/crew.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/crew.mjs"],
+      "env": { "CREW_PROJECT": "${user_config.project}" }
+    }
+  },
+  "user_config": {
+    "project": {
+      "type": "directory",
+      "title": "Unity project folder",
+      "description": "The folder that holds Assets and ProjectSettings. The project needs the Crew package, and has to be open in Unity.",
+      "required": true
+    }
+  },
+  "tools_generated": true,
+  "keywords": ["unity", "unity-mcp", "multi-agent", "game-development"],
+  "license": "MIT",
+  "compatibility": { "platforms": ["win32", "darwin", "linux"], "runtimes": { "node": ">=18.0.0" } }
+}

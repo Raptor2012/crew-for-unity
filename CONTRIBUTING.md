@@ -18,5 +18,5 @@ They use throwaway objects and never save your scene. The last one makes two sce
 
 ## Release
 
-1. Set the version in `package/package.json` and `package/Server~/crew.mjs`, and add it to `package/CHANGELOG.md`.
-2. Tag it: `git tag v0.2.0 && git push --tags`. GitHub builds the tarball and publishes the release.
+1. Set the version in `package/package.json`, `package/Server~/crew.mjs`, `mcpb/manifest.json`, `server.json` and both `plugin.json` files in `plugins/crew-for-unity`, and in the install line of its skill. Add it to `package/CHANGELOG.md`. `node test/package.test.mjs` says if one is missing.
+2. Tag it: `git tag v0.2.0 && git push --tags`. GitHub builds the tarball and the MCP bundle, publishes the release, and updates the MCP Registry.
